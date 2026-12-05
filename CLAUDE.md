@@ -772,6 +772,8 @@ Peak: **211 dec/s** at c=32. c=1 slow due to pipeline bubble. Stability: passed 
 
 ## Qwen3.6-35B-A3B-FP8 on the Aug-2026 stack — CURRENT on spark-2 (since Aug 23 2026)
 
+**Upgrade research Dec 5 2026 (SSD KV offload: not now; vLLM 0.34; NVFP4; Qwen4-35B-A3B; prod load stats; 14.5 % of requests end on `length`; MTP head unused): `notes/2026-12-05-upgrade-research.md`.**
+
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.55 since Oct 17 2026 20:27Z** (user call: spark-2 also runs the
 idea-rank FLUX renderer on :8910, ~23 GiB GPU at 2048²). At 0.55: KV 19.89 GiB = 1,976,009 tokens (7.54x @262K);
