@@ -773,6 +773,10 @@ Peak: **211 dec/s** at c=32. c=1 slow due to pipeline bubble. Stability: passed 
 ## Qwen3.6-35B-A3B-FP8 on the Aug-2026 stack — CURRENT on spark-2 (since Aug 23 2026)
 
 **Upgrade research Dec 5 2026 (SSD KV offload: not now; vLLM 0.34; NVFP4; Qwen4-35B-A3B; prod load stats; 14.5 % of requests end on `length`; MTP head unused): `notes/2026-12-05-upgrade-research.md`.**
+**Qwen4 research Dec 9 2026: `notes/2026-12-09-qwen4-fp8-kv-offload-research.md`.** BF16 + FP8 are in the NAS HF
+cache. FP8 needs gpu-mem >= 0.75 (or `--engram-config '{"disk_offload": true}'`), the day-0 `qwen4` image or vLLM
+nightly >= 0.36, and `--kv-cache-dtype fp8` (nvfp4 KV fails on GB10). NVFP4 weights ~2x faster in community
+benches. KV offload: on GB10 only the NVMe tier adds room, and hybrid+QSA offload has open corruption bugs: not in prod.
 
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.55 since Oct 17 2026 20:27Z** (user call: spark-2 also runs the
