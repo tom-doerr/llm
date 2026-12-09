@@ -1,0 +1,61 @@
+#!/bin/bash
+# arm.sh ARM GPU_MEM [extra vllm args...]   (runs ON spark-3; port 8100; container name q4b-ARM)
+# Starts one benchmark arm's vLLM container and waits until /health answers (or the container dies).
+# Arms:
+#   prod36     Qwen3.6-35B-A3B-FP8 on the production image, production flags (no MTP)
+#   q4fp8      Qwen4-35B-A3B-FP8 (official) on vllm/vllm-openai:qwen4, fp8 KV, MTP 1, n-gram table on disk
+#   q4nvfp4    RadixArk/Qwen4-35B-A3B-NVFP4 (loads on the stock qwen4 image), same flags as q4fp8
+# KV_OFFLOAD_DIR=/path [KV_CPU_GB=8] on a q4 arm adds the OffloadingConnector: CPU tier + an NVMe fs tier there
+# arm.sh stop ARM   removes the container.
+set -euo pipefail
+B=$HOME/qwen4-bench
+PORT=${PORT:-8100}
+if [ "$1" = stop ]; then docker rm -f "q4b-$2" >/dev/null 2>&1 || true; echo "stopped q4b-$2"; exit 0; fi
+arm=$1 mem=$2; shift 2
+name=q4b-$arm
+docker rm -f "$name" >/dev/null 2>&1 || true
+common=(--name "$name" -d --gpus all --ipc host --network host --shm-size 16g
+        -v "$HOME/.cache/huggingface:/root/.cache/huggingface" -e HF_HUB_OFFLINE=1)
+q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-size 1
+         --max-model-len 262144 --gpu-memory-utilization "$mem" --enable-prefix-caching
+         --kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune
+         --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4
+         --engram-config '{"disk_offload": true}'
+         --speculative-config '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}')
+q4env=(-e VLLM_USE_RUST_FRONTEND=1 -e VLLM_ENGINE_READY_TIMEOUT_S=1800 -v "$HOME/.cache/vllm-q4:/root/.cache/vllm")
+if [ -n "${KV_OFFLOAD_DIR:-}" ]; then
+  mkdir -p "$KV_OFFLOAD_DIR"
+  cfg=$(printf '{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_connector_extra_config":{"spec_name":"TieringOffloadingSpec","cpu_bytes_to_use":%d,"blocks_per_chunk":1,"eviction_policy":"lru","secondary_tiers":[{"type":"fs","root_dir":"/kv"}]}}' $(( ${KV_CPU_GB:-8} * 1024 * 1024 * 1024 )))
+  q4env+=(-v "$KV_OFFLOAD_DIR:/kv")
+  q4flags+=(--kv-transfer-config "$cfg")
+fi
+case $arm in
+  prod36)
+    docker run "${common[@]}" -v "$B/qwen36-prod-chat-template.jinja:/workspace/tmpl.jinja:ro" \
+      -v "$HOME/.cache/vllm-prod36:/root/.cache/vllm" \
+      -e LD_PRELOAD=/usr/local/lib/python3.12/dist-packages/ray/core/libjemalloc.so \
+      -e MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000 \
+      -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True -e VLLM_SLEEP_WHEN_IDLE=1 \
+      --entrypoint vllm vllm-node-aug serve Qwen/Qwen3.6-35B-A3B-FP8 --host 127.0.0.1 --port "$PORT" \
+      --max-model-len 262144 --gpu-memory-utilization "$mem" --enable-auto-tool-choice \
+      --tool-call-parser qwen3_xml --reasoning-parser qwen3 --kv-cache-dtype fp8 --load-format fastsafetensors \
+      --attention-backend flashinfer --enable-prefix-caching --chat-template /workspace/tmpl.jinja -tp 1 \
+      --generation-config auto --override-generation-config '{"presence_penalty":1.0}' \
+      --max-num-batched-tokens 65536 "$@" ;;
+  q4fp8)
+    docker run "${common[@]}" "${q4env[@]}" vllm/vllm-openai:qwen4 Qwen/Qwen4-35B-A3B-FP8 "${q4flags[@]}" "$@" ;;
+  q4nvfp4)
+    docker run "${common[@]}" "${q4env[@]}" vllm/vllm-openai:qwen4 RadixArk/Qwen4-35B-A3B-NVFP4 \
+      "${q4flags[@]}" "$@" ;;
+  *) echo "unknown arm $arm" >&2; exit 2 ;;
+esac
+echo "$(date -Is) started $name (gpu-mem $mem), waiting for /health"
+t0=$(date +%s)
+until curl -sf -m 5 "127.0.0.1:$PORT/health" >/dev/null; do
+  if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
+    echo "$(date -Is) $name DIED during startup:"; docker logs --tail 40 "$name" 2>&1; exit 1
+  fi
+  sleep 10
+done
+echo "$(date -Is) $name healthy after $(( $(date +%s) - t0 )) s"
+docker logs "$name" 2>&1 | grep -E -i "KV cache|maximum concurrency|GiB|engram|speculative" | tail -12

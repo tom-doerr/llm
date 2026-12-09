@@ -98,3 +98,53 @@ vllm.ai/blog/2026-09-10-tiered-kv-offloading, github.com/MiaAI-Lab/GLM-5.3-Flash
 github.com/local-inference-lab/vllm/pull/870, github.com/vllm-project/vllm/issues/69024,
 github.com/vllm-project/vllm/pull/57216, github.com/vllm-project/vllm/pull/52771, docs.lmcache.ai/mp/hybrid_models.html,
 eugr spark-vllm-docker origin bd86df8 (recipes/qwen4-35b-nvfp4.yaml, mods/qwen4).
+
+## MEASURED Dec 9 on spark-3 (replay of real production requests, same 0.55 budget for every arm)
+
+Setup: spark-3 with its renderers paused (`gpu-run`), soarm-vision3d + qwen-metric-api stopped for the run (user OK).
+Workload: 1,922 real requests from Phoenix (idea-rank + react-sentinel 24 h, twitter pipeline 2 h; 241 with 2 images,
+285 thinking): text p50 ~10k tokens, so heavier than production's 5k median. Closed loop at 64 and 128 in flight,
+3 min warm-up + 15 min window, server counters from /metrics. Quality: 400 fixed MMLU-Pro questions, thinking off,
+greedy, max 2048 tokens. Scripts: `~/llm/qwen4-bench/` (data stays on spark-1 `~/qwen4-bench-data/`, spark-3
+`~/qwen4-bench/`: real prompts, never in this public repo).
+
+| | Qwen3.6 FP8 (prod image + flags) | Qwen4 FP8 (official) | Qwen4 NVFP4 (RadixArk) |
+|---|---|---|---|
+| weights in memory | 34.5 GiB | 37.4 GiB | 25.1 GiB |
+| GPU KV at 0.55 | 1.68M tokens | 2.45M | 2.89M |
+| MMLU-Pro | 77.2 % | **80.0 %** | 79.7 % |
+| answers cut at 2048 tokens | 61 | 4 | 7 |
+| c64: output / prompt tok/s | 155 / 1,501 | 196 / 1,300 | **251 / 2,180** |
+| c64: requests/h | 384 | 376 | **492** |
+| c64: TTFT p50 | 3.6 s | 165 s | **2.9 s** |
+| c64: preemptions / prefix-cache hits | 43 / 20 % | 35 / 0.7 % | **0 / 20 %** |
+| c128: output / prompt tok/s | 160 / 1,228 | 188 / 1,481 | **243 / 2,050** |
+| c128: requests/h | 384 | 416 | **520** |
+| DSPy output field missing (c64) | 3/47 | 5/46 | 7/74 |
+| image requests | 23 ok | 26 ok | 44 ok, 0 errors |
+
+- **Qwen4 NVFP4 (RadixArk) = the production candidate:** +28-35 % requests/h, +60 % output tok/s, +45 % prefill,
+  TTFT at c64 no worse, no preemptions, +2.5 points MMLU-Pro. Qwen4 FP8 is as smart but KV-starved under our load
+  (KV 99 % at ~50 running, prefix cache evicted, minutes-long queueing).
+- **Vision works on driver 580.178.04** with the day-0 image (the recipe's R595 warning did not apply here).
+- Qwen4 cache block = **2112 tokens** (`cache_hit_alignment_tokens`): a prefix hit needs >= 2112 identical tokens.
+- Image: `vllm/vllm-openai:qwen4` (0.1.dev26393+gf247de72b). With MTP its default step budget is 2048 tokens:
+  pass `--max-num-batched-tokens 16384` (we did). `local-inference-lab/Qwen4-35B-A3B-NVFP4` does NOT load on it
+  (`lm_head.weight_scale`; needs eugr's mods/qwen4 + vllm-node), RadixArk does.
+- Caveats: one 15-min window per point; Qwen3.6 ran its own production stack (vLLM 0.26, no MTP, 65536 batched),
+  Qwen4 the day-0 image with MTP 1 and 16384 batched; the DSPy-field numbers are small samples.
+
+### KV offload test (Qwen4 FP8, GPU KV capped at 4 GiB so 64 x 9k-token dossiers must be evicted)
+
+`offload_check.py`: 5 numeric facts per dossier, 960 questions per pass, a wrong answer equal to another dossier's
+fact counts as a LEAK. OffloadingConnector + TieringOffloadingSpec, 8 GB CPU tier + fs tier on spark-3's NVMe.
+
+| pass | correct | leaks | prompt tokens from cache | time |
+|---|---|---|---|---|
+| offload off | 959/960 | 0 | 8-12 % | 26 min |
+| offload on | 960/960 | 0 | 72-90 % (6.4M tokens restored, 61 GB read from NVMe) | ~8 min |
+| on + pruner (fs capped 2 GB, files deleted every 10 s) | 959/960 | 0 | 55 % | ~15 min |
+
+- No corruption seen, no server errors; deleted fs files are simply recomputed, so an external pruner
+  (`qwen4-bench/kv-prune.sh`) is a workable cap. NVMe writes: 12.5 GB in one 8-min pass.
+- Not yet measured: offload under the production replay (only the synthetic test), and NVFP4 + offload.

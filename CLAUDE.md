@@ -777,6 +777,11 @@ Peak: **211 dec/s** at c=32. c=1 slow due to pipeline bubble. Stability: passed 
 cache. FP8 needs gpu-mem >= 0.75 (or `--engram-config '{"disk_offload": true}'`), the day-0 `qwen4` image or vLLM
 nightly >= 0.36, and `--kv-cache-dtype fp8` (nvfp4 KV fails on GB10). NVFP4 weights ~2x faster in community
 benches. KV offload: on GB10 only the NVMe tier adds room, and hybrid+QSA offload has open corruption bugs: not in prod.
+**MEASURED Dec 9 (spark-3, production replay at 0.55, same note): Qwen4 NVFP4 `RadixArk/Qwen4-35B-A3B-NVFP4` =
+the candidate** (+28-35 % requests/h, +60 % output tok/s vs prod Qwen3.6, MMLU-Pro 79.7 vs 77.2, vision OK on
+driver 580); Qwen4 FP8 is KV-starved under our load. Needs `--max-num-batched-tokens 16384` (MTP drops the default
+to 2048). KV offload test (Qwen4 FP8, CPU + NVMe tier, external pruner): 0 leaks in 2,880 answers, cache hits 8 % -> 90 %.
+Bench scripts `qwen4-bench/` (run on spark-3; the workload holds real prompts and stays OUT of this public repo).
 
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.55 since Oct 17 2026 20:27Z** (user call: spark-2 also runs the
