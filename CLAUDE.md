@@ -782,6 +782,9 @@ the candidate** (+28-35 % requests/h, +60 % output tok/s vs prod Qwen3.6, MMLU-P
 driver 580); Qwen4 FP8 is KV-starved under our load. Needs `--max-num-batched-tokens 16384` (MTP drops the default
 to 2048). KV offload test (Qwen4 FP8, CPU + NVMe tier, external pruner): 0 leaks in 2,880 answers, cache hits 8 % -> 90 %.
 Bench scripts `qwen4-bench/` (run on spark-3; the workload holds real prompts and stays OUT of this public repo).
+**Dec 10: downloading `Qwen/Qwen3.8-Flash-Next` (BF16, 180B params, 360 GB) to the NAS HF cache** (NAS user unit
+`hf-dl-qwen38-flash-next`, log `nas:~/logs/hf-dl-qwen38-flash-next.log`, ~13 MB/s single thread = ~8 h). BF16 fits no
+single Spark; `Qwen/Qwen3.8-Flash-Next-FP8` (186 GB) would need TP=2 across two Sparks; a 4-bit build fits one.
 
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.55 since Oct 17 2026 20:27Z** (user call: spark-2 also runs the
