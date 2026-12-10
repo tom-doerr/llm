@@ -44,6 +44,17 @@ if [ -n "$JEMALLOC" ]; then
 else
     echo "jemalloc: not found in image, running without LD_PRELOAD"
 fi
+# kvobs (nas-infra services/vllm-kvobs/README.md): which request, from which client, holds how much of the KV
+# cache: GET :8000/kvobs, `kvtop` on spark-1. KVOBS=1 loads it (off by default until its first live run is checked).
+KVOBS_ARGS=""
+if [ "${KVOBS:-0}" = 1 ]; then
+    KVOBS_SRC="$HOME/git/private/nas-infra/services/vllm-kvobs/plugin"
+    [ -f "$KVOBS_SRC/kvobs/middleware.py" ] || { echo "KVOBS=1 but no plugin at $KVOBS_SRC" >&2; exit 1; }
+    rsync -a --delete "$KVOBS_SRC/" spark-2:.cache/vllm/kvobs/
+    EXTRA_ENV="$EXTRA_ENV -e PYTHONPATH=/root/.cache/vllm/kvobs"
+    KVOBS_ARGS="--middleware kvobs.middleware.KVObsMiddleware"
+    echo "kvobs: on"
+fi
 if [ "${KV_NVME:-0}" = 1 ]; then
     # fs-tier block files are keyed by Python hashes -> must be stable across restarts.
     EXTRA_ENV="$EXTRA_ENV -e PYTHONHASHSEED=0"
@@ -62,7 +73,7 @@ ssh spark-2 "cd $REMOTE_REPO && python3 run-recipe.py $RECIPE \
     -e UCX_MEM_MMAP_HOOK_MODE=none \
     -e VLLM_SLEEP_WHEN_IDLE=1 \
     $EXTRA_ENV \
-    --gpu-mem $GPU_MEM -d -- --generation-config auto --override-generation-config '{\"presence_penalty\":1.0}' --max-num-batched-tokens 65536 ${EXTRA_VLLM_ARGS:-}"
+    --gpu-mem $GPU_MEM -d -- --generation-config auto --override-generation-config '{\"presence_penalty\":1.0}' --max-num-batched-tokens 65536 $KVOBS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 echo "API (clients): http://spark-2:8000/v1   direct: http://192.168.110.2:8000/v1"
 echo "Logs: ssh spark-2 'docker logs -f vllm_node'"
