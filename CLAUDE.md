@@ -787,7 +787,10 @@ Bench scripts `qwen4-bench/` (run on spark-3; the workload holds real prompts an
 single Spark; `Qwen/Qwen3.8-Flash-Next-FP8` (186 GB) would need TP=2 across two Sparks; a 4-bit build fits one.
 
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
-`Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.55 since Oct 17 2026 20:27Z** (user call: spark-2 also runs the
+`Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.65 since Dec 10 2026 21:58Z** (user call: more KV cache; room made by STOPPING spark-2's `rospider-room`,
+~18 GiB: keep it stopped at 0.65): **KV 42.98 GiB = 4,267,783 tokens = 2,148 blocks** (16.28x @262K; at 0.55: 928
+blocks). Restart needed ~79 GiB FREE (not available): touch 92 GiB anonymous memory first. Before that, 0.55 from
+Oct 17 2026 20:27Z (user call: spark-2 also ran the
 idea-rank FLUX renderer on :8910, ~23 GiB GPU at 2048²). At 0.55: KV 19.89 GiB = 1,976,009 tokens (7.54x @262K);
 the engine holds 73 GiB GPU under load (6 GiB above 0.55 x 121.7, before at 0.70: 91.3 GiB) + ~8 GiB host RSS;
 spark-2 MemAvailable 7.3-7.7 GiB. 0.70 (Aug 28 - Oct 17) gave KV 37.33 GiB = 3.71M tokens, used Oct 10-17 at

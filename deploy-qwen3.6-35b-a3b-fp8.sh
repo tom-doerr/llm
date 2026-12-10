@@ -7,9 +7,10 @@
 # Direct:    http://192.168.110.2:8000/v1  (RDMA link, host-management tools only)
 # Usage: ./deploy-qwen3.6-35b-a3b-fp8.sh [stop|--no-build]
 #   (the KV_NVME variants live in deploy-qwen3.8-27b-fp8.sh)
-#   GPU_MEM=...   -> override --gpu-memory-utilization (default 0.55 since Oct 17 2026: user call,
-#            makes room for the idea-rank FLUX renderer on spark-2:8910, ~23 GiB GPU + ~6 GiB RSS
-#            at 2048x2048; 0.60 would have left ~6 GiB MemAvailable; was 0.70 from Aug 28).
+#   GPU_MEM=...   -> override --gpu-memory-utilization (default 0.65 since Dec 10 2026: user call, more KV
+#            cache; room made by stopping the rospider-room container (~18 GiB), which must stay stopped
+#            while this runs at 0.65. 0.55 from Oct 17 (room for a FLUX renderer, gone since Nov 13);
+#            0.70 from Aug 28. spark-2 also runs idea-rank's LTX video renderer, 36 GiB while rendering).
 #            0.85 hard-froze spark-2 historically; watch MemAvailable under load.
 #   EXTRA_VLLM_ARGS='...' -> appended to the vllm serve command (vLLM takes the LAST
 #            value of a repeated flag, so e.g. '--max-num-batched-tokens 32768' overrides the recipe)
@@ -17,7 +18,7 @@ set -e
 cd "$(dirname "$0")"
 REMOTE_REPO=/home/tom/spark-vllm-docker-aug   # fresh upstream clone (Aug 2026), NOT ~/spark-vllm-docker
 RECIPE=qwen3.6-35b-a3b-fp8      # upstream recipe, ships with the clone
-GPU_MEM="${GPU_MEM:-0.55}"
+GPU_MEM="${GPU_MEM:-0.65}"
 
 if [ "${1:-}" = "stop" ]; then
     ssh spark-2 'docker rm -f vllm_node 2>/dev/null' || true
