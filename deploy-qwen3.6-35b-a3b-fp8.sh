@@ -45,11 +45,11 @@ else
     echo "jemalloc: not found in image, running without LD_PRELOAD"
 fi
 # kvobs (nas-infra services/vllm-kvobs/README.md): which request, from which client, holds how much of the KV
-# cache: GET :8000/kvobs, `kvtop` on spark-1. KVOBS=1 loads it (off by default until its first live run is checked).
+# cache: GET :8000/kvobs, `kvtop` on spark-1. On by default since 2026-12-10 (live-checked); KVOBS=0 leaves it out.
 KVOBS_ARGS=""
-if [ "${KVOBS:-0}" = 1 ]; then
+if [ "${KVOBS:-1}" = 1 ]; then
     KVOBS_SRC="$HOME/git/private/nas-infra/services/vllm-kvobs/plugin"
-    [ -f "$KVOBS_SRC/kvobs/middleware.py" ] || { echo "KVOBS=1 but no plugin at $KVOBS_SRC" >&2; exit 1; }
+    [ -f "$KVOBS_SRC/kvobs/middleware.py" ] || { echo "kvobs is on but there is no plugin at $KVOBS_SRC (KVOBS=0 deploys without it)" >&2; exit 1; }
     rsync -a --delete "$KVOBS_SRC/" spark-2:.cache/vllm/kvobs/
     EXTRA_ENV="$EXTRA_ENV -e PYTHONPATH=/root/.cache/vllm/kvobs"
     KVOBS_ARGS="--middleware kvobs.middleware.KVObsMiddleware"
