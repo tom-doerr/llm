@@ -877,6 +877,11 @@ spark-2 memory: MemAvailable 35 GB right after start → 22 GB after 15 min of l
 **Watchdog gotcha:** `vllm-watchdog` redeploys `deploy.sh --no-build` after 3 fails —
 during an experiment's 4-5 min downtime it WILL overwrite the experiment with the
 default recipe (it did, Aug 22 17:02). `systemctl --user stop vllm-watchdog` first.
+**kvobs (Dec 10 2026):** `deploy.sh` loads a plugin + middleware that report which request, from which client,
+holds how many KV blocks (`GET :8000/kvobs`; `kvtop` on spark-1; `KVOBS=0` deploys without it). Source and rules:
+nas-infra `services/vllm-kvobs/README.md`. **Restart gotcha (Dec 10):** right after the old engine exits, the new
+one can fail at CUDA init (OOM in `init_device`, or "Free memory ... less than desired GPU memory utilization"):
+page cache took the freed memory. Touch ~32 GiB of anonymous memory on spark-2 (python mmap), free it, redeploy.
 **Hard-coded model ids rewritten** (dotfiles `scripts/served-model-name`): soarm
 dspy_arm/tools_*, x_twitter insight scripts, aichat, llm-cli yaml, opencode.json;
 long-running clients that cached the old id (x_twitter `dspy-post-pipeline-worker`,
