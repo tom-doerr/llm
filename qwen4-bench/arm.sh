@@ -14,7 +14,8 @@ if [ "$1" = stop ]; then docker rm -f "q4b-$2" >/dev/null 2>&1 || true; echo "st
 arm=$1 mem=$2; shift 2
 name=q4b-$arm
 docker rm -f "$name" >/dev/null 2>&1 || true
-common=(--name "$name" -d --gpus all --ipc host --network host --shm-size 16g
+# CPUSET=0-4,10-14: pin the container to those cores (GB10: 0-4 + 10-14 are the slow A725s, 5-9 + 15-19 the fast X925s)
+common=(--name "$name" -d --gpus all --ipc host --network host --shm-size 16g ${CPUSET:+--cpuset-cpus "$CPUSET"}
         -v "$HOME/.cache/huggingface:/root/.cache/huggingface" -e HF_HUB_OFFLINE=1)
 q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-size 1
          --max-model-len 262144 --gpu-memory-utilization "$mem" --enable-prefix-caching
