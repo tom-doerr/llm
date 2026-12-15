@@ -23,9 +23,18 @@ q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-s
          --engram-config "{\"disk_offload\": ${ENGRAM_DISK:-true}}")
 # NO_MTP=1: no speculative decoding; ENGRAM_DISK=false: the n-gram table in (pinned host) memory, not read from disk
 [ "${NO_MTP:-0}" = 1 ] || q4flags+=(--speculative-config '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}')
-q4env=(-e VLLM_USE_RUST_FRONTEND=1 -e VLLM_ENGINE_READY_TIMEOUT_S=1800 -v "$HOME/.cache/vllm-q4:/root/.cache/vllm")
+q4env=(-e VLLM_USE_RUST_FRONTEND=$([ "${PY_FRONTEND:-0}" = 1 ] && echo 0 || echo 1) -e VLLM_ENGINE_READY_TIMEOUT_S=1800
+       -v "$HOME/.cache/vllm-q4:/root/.cache/vllm")
+# PY_FRONTEND=1: the Python API server (production's, for kvobs); KVOBS=1 (needs PY_FRONTEND=1): production's kvobs
+# engine plugin + middleware, copied from spark-2:~/.cache/vllm/kvobs to ~/qwen4-bench/kvobs (mounted read-only)
+if [ "${KVOBS:-0}" = 1 ]; then
+  [ "${PY_FRONTEND:-0}" = 1 ] || { echo "KVOBS=1 needs PY_FRONTEND=1" >&2; exit 1; }
+  [ -d "$B/kvobs/kvobs" ] || { echo "no kvobs plugin in $B/kvobs" >&2; exit 1; }
+  q4env+=(-e PYTHONPATH=/kvobs -v "$B/kvobs:/kvobs:ro")
+fi
 # KV_LAYOUT=BLNHC: the KV cache layout the offload connector forces (Dec 15: offload runs decoded 1.4-1.8x faster)
 [ -z "${KV_LAYOUT:-}" ] || q4env+=(-e VLLM_KV_CACHE_LAYOUT="$KV_LAYOUT")
+[ "${KVOBS:-0}" = 1 ] && q4flags+=(--middleware kvobs.middleware.KVObsMiddleware)
 if [ -n "${KV_OFFLOAD_DIR:-}" ]; then
   mkdir -p "$KV_OFFLOAD_DIR"
   cfg=$(printf '{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_connector_extra_config":{"spec_name":"TieringOffloadingSpec","cpu_bytes_to_use":%d,"blocks_per_chunk":1,"eviction_policy":"lru","secondary_tiers":[{"type":"fs","root_dir":"/kv"}]}}' $(( ${KV_CPU_GB:-8} * 1024 * 1024 * 1024 )))

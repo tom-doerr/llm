@@ -42,7 +42,7 @@ for i in range(n):
                 last = time.monotonic(); first = first or last
     drafts1 = counter("vllm:spec_decode_num_drafts_total")
     decode_s = last - first
-    steps = (drafts1 - drafts0) if drafts0 is not None else toks
+    steps = (drafts1 - drafts0) if drafts0 is not None and drafts1 > drafts0 else toks  # no MTP: 1 step = 1 token
     row = dict(ttft=first - t0, tok_s=(toks - 1) / decode_s, ms_tok=decode_s / (toks - 1) * 1000,
                ms_step=decode_s / max(steps - 1, 1) * 1000, toks=toks, steps=steps)
     rows.append(row)
