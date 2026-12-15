@@ -5,11 +5,15 @@
 set -euo pipefail
 n=${1:-6}
 B=$HOME/qwen4-bench; R=$B/results/ab-latency; mkdir -p "$R"
+# every GPU process every 10 s (a neighbour such as the voice app's MiniCPM loading mid-run must show up)
+( while true; do echo "== $(date -Is)"; nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader
+    nvidia-smi pmon -c 1 -s u 2>/dev/null | awk '$4 != "-" && $1 !~ /#/'; sleep 10; done ) >> "$R/gpu-tenants.log" 2>&1 &
+trap "kill $! 2>/dev/null" EXIT
 for setup in base mem nomtp mem-nomtp; do
   case $setup in
     base) env=() ;; mem) env=(ENGRAM_DISK=false) ;; nomtp) env=(NO_MTP=1) ;; mem-nomtp) env=(ENGRAM_DISK=false NO_MTP=1) ;;
   esac
-  echo "$(date -Is) setup $setup ${env[*]:-}"
+  echo "$(date -Is) setup $setup ${env[*]:-}" | tee -a "$R/gpu-tenants.log"
   env "${env[@]}" "$B/arm.sh" q4nvfp4 0.45 --max-num-batched-tokens 16384 > "$R/$setup.start.log" 2>&1 \
     || { echo "$setup failed to start:"; tail -20 "$R/$setup.start.log"; continue; }
   python3 "$B/latency_probe.py" http://127.0.0.1:8100 2 > /dev/null          # warm-up (graphs, caches)
