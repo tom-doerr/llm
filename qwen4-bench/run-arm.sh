@@ -12,9 +12,11 @@ echo "$(date -Is) arm $arm mem $mem model $model concurrencies $concs"
 "$B/arm.sh" "$arm" "$mem" ${EXTRA_ARGS:-}
 docker logs "q4b-$arm" > "$R/server-start.log" 2>&1
 grep -E "max_num_seqs|maximum concurrency|KV cache size|Available KV" "$R/server-start.log" | tail -5 || true
-echo "$(date -Is) MMLU-Pro"
-python3 "$B/quality_mmlupro.py" "$B/data/mmlupro400.jsonl" "$R/mmlupro.jsonl" --url http://127.0.0.1:8100 \
-  --model "$model" --concurrency 32 | tee "$R/mmlupro.txt"
+if [ "${SKIP_MMLU:-0}" != 1 ]; then   # SKIP_MMLU=1: replay only (repeat runs)
+  echo "$(date -Is) MMLU-Pro"
+  python3 "$B/quality_mmlupro.py" "$B/data/mmlupro400.jsonl" "$R/mmlupro.jsonl" --url http://127.0.0.1:8100 \
+    --model "$model" --concurrency 32 | tee "$R/mmlupro.txt"
+fi
 for c in $concs; do
   echo "$(date -Is) replay c=$c"
   python3 "$B/replay.py" "$B/data/workload.jsonl" "$R/replay-c$c.jsonl" --url http://127.0.0.1:8100 \

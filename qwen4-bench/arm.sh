@@ -20,8 +20,9 @@ q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-s
          --max-model-len 262144 --gpu-memory-utilization "$mem" --enable-prefix-caching
          --kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune
          --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4
-         --engram-config '{"disk_offload": true}'
-         --speculative-config '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}')
+         --engram-config "{\"disk_offload\": ${ENGRAM_DISK:-true}}")
+# NO_MTP=1: no speculative decoding; ENGRAM_DISK=false: the n-gram table in (pinned host) memory, not read from disk
+[ "${NO_MTP:-0}" = 1 ] || q4flags+=(--speculative-config '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}')
 q4env=(-e VLLM_USE_RUST_FRONTEND=1 -e VLLM_ENGINE_READY_TIMEOUT_S=1800 -v "$HOME/.cache/vllm-q4:/root/.cache/vllm")
 if [ -n "${KV_OFFLOAD_DIR:-}" ]; then
   mkdir -p "$KV_OFFLOAD_DIR"
