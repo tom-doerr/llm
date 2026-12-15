@@ -9,6 +9,8 @@ R=$B/results/${RUN_NAME:-$arm}   # RUN_NAME: a second run of the same arm (e.g. 
 mkdir -p "$R"
 exec > >(tee -a "$R/run.log") 2>&1
 echo "$(date -Is) arm $arm mem $mem model $model concurrencies $concs"
+# always remove the server, also when a step fails (Dec 15: a failed analyze left it holding 39 GB of spark-3's GPU)
+trap 'docker logs "q4b-$arm" > "$R/server.log" 2>&1 || true; "$B/arm.sh" stop "$arm"' EXIT
 "$B/arm.sh" "$arm" "$mem" ${EXTRA_ARGS:-}
 docker logs "q4b-$arm" > "$R/server-start.log" 2>&1
 grep -E "max_num_seqs|maximum concurrency|KV cache size|Available KV" "$R/server-start.log" | tail -5 || true
@@ -24,6 +26,4 @@ for c in $concs; do
   python3 "$B/analyze.py" "$B/data/workload.jsonl" "$R/replay-c$c.jsonl" | tee "$R/replay-c$c.txt"
   free -g | head -2 | tail -1
 done
-docker logs "q4b-$arm" > "$R/server.log" 2>&1
-"$B/arm.sh" stop "$arm"
 echo "$(date -Is) arm $arm DONE"

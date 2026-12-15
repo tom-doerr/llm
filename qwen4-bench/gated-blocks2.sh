@@ -1,0 +1,55 @@
+#!/bin/bash
+# gated-blocks2.sh   (spark-1, systemd-run --user unit) rerun of Dec 15's spoiled blocks: r5-BLNHC and prod-gap.
+# Like gated-blocks.sh (yields to idea-rank input: release while Tom used it in the last 10 min), plus: qwen-metric-api
+# (spark-3, not paused by gpu-run, 69 % SM while scoring) is stopped while we hold the claim and started on release;
+# GPU tenants are logged all along (results/gated2-gpu-tenants.log).
+set -uo pipefail
+LOG=$HOME/qwen4-bench-data/gpu-run.log
+GPURUN=$HOME/git/private/nas-infra/services/resource-control/gpu-run
+HOLD=q4b-hold4 S3=/home/tom/qwen4-bench
+say() { echo "$(date -Is) $*"; }
+gate_wait() { docker exec -i resource-control-db psql -tA -U postgres -d resource_control \
+  -c "SELECT ceil(wait_s) FROM consumer_gate WHERE name = 'twitter-pipeline'"; }
+claimed() { ssh spark-3 "docker ps -q -f name=^$HOLD\$" | grep -q .; }
+release() {
+  ssh spark-3 "docker start qwen-metric-api >/dev/null; docker ps --format '{{.Names}} {{.Status}}' | grep qwen-metric-api"
+  claimed || return 0
+  ssh spark-3 "docker stop -t 5 $HOLD >/dev/null"
+  while systemctl --user is-active -q gpu-run-q4gated2; do sleep 5; done
+  systemctl --user reset-failed gpu-run-q4gated2 2>/dev/null; say "claim released"
+}
+cleanup() { release; ssh spark-3 "systemctl --user stop q4b-tenants 2>/dev/null"; }
+trap cleanup EXIT
+claim() {
+  if ! claimed; then
+    echo "=== $(date -Is) Qwen4 gated2 test block" >> "$LOG"
+    systemd-run --user --unit gpu-run-q4gated2 -p StandardOutput=append:$LOG -p StandardError=append:$LOG \
+      -E CLAIM="45 minutes" "$GPURUN" spark-3 $HOLD \
+      "Qwen4 KV layout + frontend/CPU/clock latency tests, yielding to idea-rank input (Dec 15)" \
+      -- --rm --entrypoint sleep vllm-node-aug 4h >/dev/null
+    until sed -n '/gated2 test block/,$p' "$LOG" | tail -5 | grep -q "starting $HOLD"; do
+      systemctl --user is-active -q gpu-run-q4gated2 || { say "gpu-run gave up"; tail -3 "$LOG"; exit 1; }; sleep 10; done
+    say "claimed"
+  fi
+  ssh spark-3 "docker stop -t 30 qwen-metric-api >/dev/null && echo qwen-metric-api stopped"
+}
+gate() {
+  local w; w=$(gate_wait)
+  [ "$w" = 0 ] && return
+  say "idea-rank input $((600 - w)) s ago: releasing, waiting for 10 quiet minutes"; release
+  while w=$(gate_wait); [ "$w" != 0 ]; do sleep 60; done
+  say "idea-rank quiet for 10 min"
+}
+run_s3() {  # run_s3 UNIT COMMAND (absolute paths: systemd expands a leading $WORD itself)
+  ssh spark-3 "systemd-run --user --unit=$1 -p StandardOutput=append:$S3/logs/$1.log -p StandardError=append:$S3/logs/$1.log /bin/bash -c '$2'" >/dev/null
+  while ssh spark-3 "systemctl --user is-active -q $1"; do sleep 30; done
+  ssh spark-3 "systemctl --user reset-failed $1 2>/dev/null; tail -2 $S3/logs/$1.log"
+}
+ssh spark-3 "systemd-run --user --unit=q4b-tenants -p StandardOutput=append:$S3/results/gated2-gpu-tenants.log /bin/bash -c 'while true; do echo == \$(date -Is); nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader; nvidia-smi pmon -c 1 -s u | grep -v \"#\"; sleep 15; done'" >/dev/null
+gate; claim
+say "block r5-BLNHC"
+run_s3 q4b-g2-r5blnhc "KV_LAYOUT=BLNHC RUN_NAME=layout/r5-BLNHC SKIP_MMLU=1 EXTRA_ARGS=\"--max-num-batched-tokens 16384\" $S3/run-arm.sh q4nvfp4 0.55 RadixArk/Qwen4-35B-A3B-NVFP4 64"
+gate; claim
+say "block prod-gap"
+run_s3 q4b-g2-prodgap "$S3/prod-gap.sh none"
+say "all blocks done"

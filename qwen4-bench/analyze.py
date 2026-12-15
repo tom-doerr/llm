@@ -81,6 +81,9 @@ def main():
         if drf:
             print(f"  MTP acceptance {acc/drf:.1%}", end="")
         print()
+        if not done:   # nothing finished inside the window: say so instead of crashing on empty percentiles
+            print(f"  client: 0 done in the window, {len(errs)} errors (the server was far slower than usual)")
+            continue
         print(f"  client: {len(done)} done, {len(errs)} errors  TTFT p50 {q(ttft,.5):.2f} s p90 {q(ttft,.9):.2f} s  "
               f"per-stream decode p50 {q(decode,.5):.1f} tok/s  E2E p50 {q(e2e,.5):.0f} s")
         print(f"  ended on max_tokens: {length}/{len(done)} ({length/max(1,len(done)):.1%})   "
