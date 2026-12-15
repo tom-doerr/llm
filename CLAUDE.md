@@ -805,8 +805,12 @@ comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (
 **Single stream, spark-3 bench (Dec 15, `prod-gap.sh`, renderers off): MTP 49 vs 26 tok/s without (keep it);
 Rust 50.5, Python 45.8, Python+kvobs (= prod) 47.3, slow cores 49.4, fast cores 49.6, 2100 MHz 47.8, n-gram
 table in memory 48.9 (noise +-2-3).** spark-2 production gives 28.8 with the renderer "idle" (15 while it
-renders): frontend, CPU, clock, driver (same 580.159.03), kernel, image are ruled out; suspect = time-slicing
-against spark-2's MPS server (9-14 % SM even when idle), tested by `mps-interference.sh`.
+renders): frontend, CPU, clock, driver (same 580.159.03), kernel, image are ruled out; suspect was time-slicing
+against spark-2's MPS server (9-14 % SM even when idle): `mps-interference.sh` (Dec 15) was INCONCLUSIVE (its MPS
+load clients never ran, nothing verified they did; soarm-vision3d at 13-42 % SM cost ~32 %, roughly in proportion).
+Next: `quiet-probe-spark2.sh` (probes production when < 2 requests run, with tenants/clock/temp/buddyinfo; result in
+`~/qwen4-bench-data/quiet-probe-spark2.txt`), then a load generator that verifies its SM share. spark-1 runs Timeslice
+SHORT; spark-2/3 Default (the short slice is a sudo one-liner, only worth staging once interference is shown).
 **spark-3 bench neighbours not paused by gpu-run: `qwen-metric-api` (69 % SM while scoring: stop it, gated-blocks2
 does), MiniCPM (voice app, 21.5 GB), depth3d.** Driver for gated blocks: `gated-blocks2.sh UNIT 'CMD'...`
 (yields to idea-rank input, releases the claim). systemd-run expands a leading `$WORD`: use absolute paths.
