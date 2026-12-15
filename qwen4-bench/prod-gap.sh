@@ -13,10 +13,11 @@ CAP=$HOME/crash-predict/capctl/config.json
 cp -a "$CAP" "$R/capctl-config.before.json"
 cap_restore() { cp "$R/capctl-config.before.json" "$CAP"; }
 trap 'cap_restore; kill $sampler 2>/dev/null; docker stop -t 5 "$hold" >/dev/null 2>&1; echo "$(date -Is) $hold stopped (claim released), capctl config restored"' EXIT
-for setup in rust py py-kvobs py-kvobs-slowcpu py-kvobs-2100 mem065; do
+for setup in rust py py-kvobs py-kvobs-slowcpu py-kvobs-fastcpu py-kvobs-2100 mem065; do
   case $setup in
     rust) env=() mem=0.55 ;; py) env=(PY_FRONTEND=1) mem=0.55 ;; py-kvobs) env=(PY_FRONTEND=1 KVOBS=1) mem=0.55 ;;
     py-kvobs-slowcpu) env=(PY_FRONTEND=1 KVOBS=1 CPUSET=0-4,10-14) mem=0.55 ;;   # worst case of spark-2's CPU placement
+    py-kvobs-fastcpu) env=(PY_FRONTEND=1 KVOBS=1 CPUSET=5-9,15-19) mem=0.55 ;;   # pinned to the fast X925 cores
     py-kvobs-2100) env=(PY_FRONTEND=1 KVOBS=1) mem=0.55 ;;                       # spark-2's clock (capctl max_cap 2100)
     mem065) env=(ENGRAM_DISK=false) mem=0.65 ;;
   esac
