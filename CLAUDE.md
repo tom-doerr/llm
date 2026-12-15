@@ -799,7 +799,17 @@ video renderer idle; 15 tok/s, TTFT 0.3-0.5 s while it renders (GPU time-slicing
 repeat-offload/`): ON was FASTER, 492/536 vs 228/360 req/h, 227/256 vs 126/186 generated tok/s at the same ~63
 running, prefix hits not higher.** (The first "332 vs 492, worse" compared against the Dec 9 baseline: days aren't
 comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (default LBHNC);
-`VLLM_KV_CACHE_LAYOUT=BLNHC` without offload is under test (`layout-test.sh`, `KV_LAYOUT=` in arm.sh).
+`VLLM_KV_CACHE_LAYOUT=BLNHC` alone: single stream unchanged (48.3 vs 49.1 tok/s); under load maybe +10-20 %
+(r3-BLNHC 191 vs 155-186 tok/s), NOT proven: KV size is set at startup from free memory, so neighbours' memory
+(MiniCPM 21.5 GB) shrank r5's KV to 1.76M and gave 38 preemptions. Fix KV size before testing again.
+**Single stream, spark-3 bench (Dec 15, `prod-gap.sh`, renderers off): MTP 49 vs 26 tok/s without (keep it);
+Rust 50.5, Python 45.8, Python+kvobs (= prod) 47.3, slow cores 49.4, fast cores 49.6, 2100 MHz 47.8, n-gram
+table in memory 48.9 (noise +-2-3).** spark-2 production gives 28.8 with the renderer "idle" (15 while it
+renders): frontend, CPU, clock, driver (same 580.159.03), kernel, image are ruled out; suspect = time-slicing
+against spark-2's MPS server (9-14 % SM even when idle), tested by `mps-interference.sh`.
+**spark-3 bench neighbours not paused by gpu-run: `qwen-metric-api` (69 % SM while scoring: stop it, gated-blocks2
+does), MiniCPM (voice app, 21.5 GB), depth3d.** Driver for gated blocks: `gated-blocks2.sh UNIT 'CMD'...`
+(yields to idea-rank input, releases the claim). systemd-run expands a leading `$WORD`: use absolute paths.
 Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
 pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
 
