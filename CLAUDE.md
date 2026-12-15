@@ -812,7 +812,8 @@ Next: `quiet-probe-spark2.sh` (probes production when < 2 requests run, with ten
 `~/qwen4-bench-data/quiet-probe-spark2.txt`), then a load generator that verifies its SM share. spark-1 runs Timeslice
 SHORT; spark-2/3 Default (the short slice is a sudo one-liner, only worth staging once interference is shown).
 **spark-3 bench neighbours not paused by gpu-run: `qwen-metric-api` (69 % SM while scoring: stop it, gated-blocks2
-does), MiniCPM (voice app, 21.5 GB), depth3d.** Driver for gated blocks: `gated-blocks2.sh UNIT 'CMD'...`
+does), MiniCPM (voice app, 19-21.5 GB; since Dec 15 it unloads within ~15 s of a gpu-run/gpu-claim:spark-3
+claim, and after 30 min idle), depth3d, soarm-vision3d (socket-activated, 13-42 % SM when woken).** Driver for gated blocks: `gated-blocks2.sh UNIT 'CMD'...`
 (yields to idea-rank input, releases the claim). systemd-run expands a leading `$WORD`: use absolute paths.
 Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
 pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
