@@ -784,18 +784,24 @@ to 2048). KV offload test (Qwen4 FP8, CPU + NVMe tier, external pruner): 0 leaks
 Bench scripts `qwen4-bench/` (run on spark-3; the workload holds real prompts and stays OUT of this public repo).
 `Qwen/Qwen3.8-Flash-Next` (BF16, 180B dense params, 360 GB) is in the NAS HF cache (done Dec 15). BF16 fits no
 single Spark; `Qwen/Qwen3.8-Flash-Next-FP8` (186 GB) would need TP=2 across two Sparks; a 4-bit build fits one.
-**Qwen4 rollout (prepared Dec 15, switch waits for Tom's go): `./deploy-qwen4.sh [check|stop]`** = RadixArk NVFP4 on
-`vllm/vllm-openai:qwen4` as container `vllm_node`, GPU_MEM 0.55, served as the new id AND `Qwen/Qwen3.6-35B-A3B-FP8`
-(alias: clients need no change at the switch), `--reasoning-effort-map` (Qwen4's encoder 400s on anything but
-xhigh/high/low/off; medium -> high), kvobs on (needs the Python API server: `RUST_FRONTEND=1` only with `KVOBS=0`).
-Model + image are on spark-2. kvobs needed a fix for the new `KVCacheGroup` (nas-infra 8c17b29). Client audit: no
-client sends `logit_bias` or thinking-off + an effort; `reasoning_effort` senders: agent_private `cml` ("none" -> off:
-thinking now really off) and `logprob` ("low"). **Switch order: stop vllm-watchdog, `./deploy-qwen4.sh`, smoke test,
-make the watchdog redeploy deploy-qwen4.sh (it runs `deploy.sh --no-build` and would roll back), start it.**
+**PRODUCTION since Dec 15 2026 19:03 (Tom's go): `./deploy-qwen4.sh [check|stop]`** = RadixArk NVFP4 on
+`vllm/vllm-openai:qwen4` as container `vllm_node`, GPU_MEM 0.55 (KV 30.85 GiB = 2,492,214 tokens, 9.51x @262K; Qwen3.6
+had 4.27M at 0.65: raise GPU_MEM if `kv_cache_usage_perc` runs high), startup 293 s, spark-2 MemAvailable 8 -> 32 GB.
+**Served ONLY as `RadixArk/Qwen4-35B-A3B-NVFP4` (Tom: no alias for the old id, logs must name the model that really
+answered; clients ask `/v1/models`, the public package `served-model` = github.com/tom-doerr/served-model).** No
+`--reasoning-effort-map`: vLLM sets enable_thinking=(effort != "none") AFTER mapping, so none->off = 400 conflict;
+Qwen4 takes efforts low/high/xhigh only; thinking off = `chat_template_kwargs.enable_thinking=false`. kvobs on (needs
+the Python API server: `RUST_FRONTEND=1` only with `KVOBS=0`; nas-infra 8c17b29 fixed it for the new `KVCacheGroup`).
+`vllm-watchdog.sh` redeploys `deploy-qwen4.sh`; rollback = `./deploy.sh --no-build` (Qwen3.6). Smoke test Dec 15:
+thinking on/off, tools, image, DSPy, /kvobs OK. **Single stream: 28-29 tok/s, TTFT 0.17-0.19 s with spark-2's LTX
+video renderer idle; 15 tok/s, TTFT 0.3-0.5 s while it renders (GPU time-slicing, vLLM gets ~44 %).**
+**KV offload measured Dec 15 (NVFP4, production replay c64): 332 vs 492 requests/h without, prefix hits unchanged
+(20 %): not in prod** (repeat runs off/on/off/on in progress with spark-3's GPU tenants logged).
 Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
 pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
 
-**Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
+**REPLACED Dec 15 2026 19:03 by Qwen4 NVFP4 (`deploy-qwen4.sh`, block "Qwen4 rollout" above); this section is
+history.** **Status until then: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.65 since Dec 10 2026 21:58Z** (user call: more KV cache; room made by STOPPING spark-2's `rospider-room`,
 ~18 GiB: keep it stopped at 0.65): **KV 42.98 GiB = 4,267,783 tokens = 2,148 blocks** (16.28x @262K; at 0.55: 928
 blocks). Restart needed ~79 GiB FREE (not available): touch 92 GiB anonymous memory first. Before that, 0.55 from
