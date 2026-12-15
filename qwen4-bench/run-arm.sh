@@ -1,11 +1,11 @@
 #!/bin/bash
-# run-arm.sh ARM GPU_MEM MODEL_ID [CONCURRENCIES]   (runs ON spark-3, as a systemd-run --user unit)
+# [RUN_NAME=dir] run-arm.sh ARM GPU_MEM MODEL_ID [CONCURRENCIES]   (runs ON spark-3, as a systemd-run --user unit)
 # One full arm: start the server (arm.sh), MMLU-Pro quality, replay at each concurrency, server stats,
 # stop. Results in ~/qwen4-bench/results/ARM/. Fails loudly: a step that fails stops the arm.
 set -euo pipefail
 arm=$1 mem=$2 model=$3 concs=${4:-"64 128"}
 B=$HOME/qwen4-bench
-R=$B/results/$arm
+R=$B/results/${RUN_NAME:-$arm}   # RUN_NAME: a second run of the same arm (e.g. with KV offload)
 mkdir -p "$R"
 exec > >(tee -a "$R/run.log") 2>&1
 echo "$(date -Is) arm $arm mem $mem model $model concurrencies $concs"

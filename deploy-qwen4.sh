@@ -1,7 +1,7 @@
 #!/bin/bash
 # Deploy RadixArk/Qwen4-35B-A3B-NVFP4 single-node (TP=1) on spark-2, on the day-0 vllm/vllm-openai:qwen4 image.
-# Replaces deploy.sh (Qwen3.6-35B-A3B-FP8) once Tom says go; until then deploy.sh stays production and
-# vllm-watchdog keeps redeploying it. Measured Dec 9 on spark-3 (notes/2026-12-09-qwen4-fp8-kv-offload-research.md):
+# Production since Dec 15 2026 (Tom's go), replacing deploy.sh (Qwen3.6-35B-A3B-FP8). Served ONLY under its own id
+# (Tom: no alias for the old id; services log the model they use, an alias would falsify that). Measured Dec 9 on spark-3 (notes/2026-12-09-qwen4-fp8-kv-offload-research.md):
 # at 0.55: 2.89M KV tokens, +28-35 % requests/h and +60 % output tok/s vs Qwen3.6, MMLU-Pro 79.7 vs 77.2, vision OK.
 # Clients:   http://spark-2:8000/v1   direct: http://192.168.110.2:8000/v1 (host tools)
 # Usage: ./deploy-qwen4.sh            start (replaces the container vllm_node, waits for /health)
@@ -19,7 +19,6 @@ cd "$(dirname "$0")"
 IMAGE=vllm/vllm-openai:qwen4
 MODEL=RadixArk/Qwen4-35B-A3B-NVFP4
 MODEL_REV=b5e5f103                     # the revision benchmarked Dec 9 (snapshot dir prefix)
-OLD_ID=Qwen/Qwen3.6-35B-A3B-FP8        # served as an alias so clients keep working until they switch
 GPU_MEM="${GPU_MEM:-0.55}"
 KVOBS="${KVOBS:-1}"
 RUST_FRONTEND="${RUST_FRONTEND:-0}"
@@ -53,10 +52,11 @@ if [ "$KVOBS" = 1 ]; then
 fi
 [ "$RUST_FRONTEND" = 1 ] && ENV_ARGS="$ENV_ARGS -e VLLM_USE_RUST_FRONTEND=1"
 
-# Qwen4's encoder accepts reasoning efforts xhigh/high/low/off only and answers anything else with a 400; vLLM
-# accepts none/minimal/low/medium/high/xhigh/max. The map rewrites them before the template sees them. medium ->
-# high = what those requests get today (Qwen3.6 ignores reasoning_effort and thinks fully).
-EFFORT_MAP='{"none":"off","minimal":"low","medium":"high","max":"xhigh"}'
+# Qwen4's encoder accepts reasoning efforts xhigh/high/low/off only and answers anything else with a 400; vLLM's
+# request schema accepts none/minimal/low/medium/high/xhigh/max (not "off"). The map only translates the one
+# spelling that means the same thing ("none" = no reasoning = Qwen4's "off"). medium/minimal/max are NOT mapped
+# (Tom, Dec 15): a client must not log one effort while another one runs, so those fail loudly with a 400.
+EFFORT_MAP='{"none":"off"}'
 SPEC='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
 # --max-num-batched-tokens 16384: with MTP the image otherwise drops the step budget to 2048 (measured Dec 9).
 # --kv-cache-dtype fp8: an nvfp4 KV cache fails on SM121. Engram disk_offload: the 20.5 GB n-gram table stays in
@@ -64,7 +64,7 @@ SPEC='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration"
 CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 16g \
   --ulimit nofile=1048576:1048576 \
   -v /home/tom/.cache/huggingface:/root/.cache/huggingface -v /home/tom/.cache/vllm:/root/.cache/vllm \
-  $ENV_ARGS $IMAGE $MODEL --served-model-name $MODEL $OLD_ID \
+  $ENV_ARGS $IMAGE $MODEL --served-model-name $MODEL \
   --host 0.0.0.0 --port 8000 --trust-remote-code --tensor-parallel-size 1 --max-model-len 262144 \
   --gpu-memory-utilization $GPU_MEM --enable-prefix-caching --kv-cache-dtype fp8 \
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
