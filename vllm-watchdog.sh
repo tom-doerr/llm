@@ -64,7 +64,7 @@ while true; do
   if [ $f -ge $MAX_FAILS ]; then
     echo "$(date): saving crash logs and redeploying"
     save_crash_logs
-    bash "$DIR/deploy.sh" --no-build
+    bash "$DIR/deploy-qwen4.sh"   # Qwen4 NVFP4 since Dec 15 2026 (was: deploy.sh --no-build, Qwen3.6)
     f=0
     sleep 600
   fi

@@ -52,11 +52,10 @@ if [ "$KVOBS" = 1 ]; then
 fi
 [ "$RUST_FRONTEND" = 1 ] && ENV_ARGS="$ENV_ARGS -e VLLM_USE_RUST_FRONTEND=1"
 
-# Qwen4's encoder accepts reasoning efforts xhigh/high/low/off only and answers anything else with a 400; vLLM's
-# request schema accepts none/minimal/low/medium/high/xhigh/max (not "off"). The map only translates the one
-# spelling that means the same thing ("none" = no reasoning = Qwen4's "off"). medium/minimal/max are NOT mapped
-# (Tom, Dec 15): a client must not log one effort while another one runs, so those fail loudly with a 400.
-EFFORT_MAP='{"none":"off"}'
+# No --reasoning-effort-map (measured Dec 15 on spark-2): Qwen4's encoder takes efforts xhigh/high/low/off only,
+# and vLLM sets enable_thinking = (effort != "none") AFTER any map, so "none" -> "off" gives the contradictory pair
+# (enable_thinking=True, off) = 400. A client that wants no thinking sends chat_template_kwargs enable_thinking false;
+# none/minimal/medium/max fail loudly with a 400 (Tom: never log one effort while another runs).
 SPEC='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
 # --max-num-batched-tokens 16384: with MTP the image otherwise drops the step budget to 2048 (measured Dec 9).
 # --kv-cache-dtype fp8: an nvfp4 KV cache fails on SM121. Engram disk_offload: the 20.5 GB n-gram table stays in
@@ -70,7 +69,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
-  --max-num-batched-tokens 16384 --generation-config auto --reasoning-effort-map '$EFFORT_MAP' \
+  --max-num-batched-tokens 16384 --generation-config auto \
   $KVOBS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 if [ "${1:-}" = check ]; then
