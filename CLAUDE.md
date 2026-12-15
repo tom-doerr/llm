@@ -782,9 +782,18 @@ the candidate** (+28-35 % requests/h, +60 % output tok/s vs prod Qwen3.6, MMLU-P
 driver 580); Qwen4 FP8 is KV-starved under our load. Needs `--max-num-batched-tokens 16384` (MTP drops the default
 to 2048). KV offload test (Qwen4 FP8, CPU + NVMe tier, external pruner): 0 leaks in 2,880 answers, cache hits 8 % -> 90 %.
 Bench scripts `qwen4-bench/` (run on spark-3; the workload holds real prompts and stays OUT of this public repo).
-**Dec 10: downloading `Qwen/Qwen3.8-Flash-Next` (BF16, 180B params, 360 GB) to the NAS HF cache** (NAS user unit
-`hf-dl-qwen38-flash-next`, log `nas:~/logs/hf-dl-qwen38-flash-next.log`, ~13 MB/s single thread = ~8 h). BF16 fits no
+`Qwen/Qwen3.8-Flash-Next` (BF16, 180B dense params, 360 GB) is in the NAS HF cache (done Dec 15). BF16 fits no
 single Spark; `Qwen/Qwen3.8-Flash-Next-FP8` (186 GB) would need TP=2 across two Sparks; a 4-bit build fits one.
+**Qwen4 rollout (prepared Dec 15, switch waits for Tom's go): `./deploy-qwen4.sh [check|stop]`** = RadixArk NVFP4 on
+`vllm/vllm-openai:qwen4` as container `vllm_node`, GPU_MEM 0.55, served as the new id AND `Qwen/Qwen3.6-35B-A3B-FP8`
+(alias: clients need no change at the switch), `--reasoning-effort-map` (Qwen4's encoder 400s on anything but
+xhigh/high/low/off; medium -> high), kvobs on (needs the Python API server: `RUST_FRONTEND=1` only with `KVOBS=0`).
+Model + image are on spark-2. kvobs needed a fix for the new `KVCacheGroup` (nas-infra 8c17b29). Client audit: no
+client sends `logit_bias` or thinking-off + an effort; `reasoning_effort` senders: agent_private `cml` ("none" -> off:
+thinking now really off) and `logprob` ("low"). **Switch order: stop vllm-watchdog, `./deploy-qwen4.sh`, smoke test,
+make the watchdog redeploy deploy-qwen4.sh (it runs `deploy.sh --no-build` and would roll back), start it.**
+Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
+pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
 
 **Status: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
 `Qwen/Qwen3.6-35B-A3B-FP8`.** **gpu-mem 0.65 since Dec 10 2026 21:58Z** (user call: more KV cache; room made by STOPPING spark-2's `rospider-room`,
