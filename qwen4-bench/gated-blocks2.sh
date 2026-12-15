@@ -1,5 +1,5 @@
 #!/bin/bash
-# gated-blocks2.sh   (spark-1, systemd-run --user unit) rerun of Dec 15's spoiled blocks: r5-BLNHC and prod-gap.
+# gated-blocks2.sh [UNIT COMMAND]...   (spark-1, systemd-run --user unit) spark-3 test blocks, one gpu-run claim.
 # Like gated-blocks.sh (yields to idea-rank input: release while Tom used it in the last 10 min), plus: qwen-metric-api
 # (spark-3, not paused by gpu-run, 69 % SM while scoring) is stopped while we hold the claim and started on release;
 # GPU tenants are logged all along (results/gated2-gpu-tenants.log).
@@ -46,10 +46,12 @@ run_s3() {  # run_s3 UNIT COMMAND (absolute paths: systemd expands a leading $WO
   ssh spark-3 "systemctl --user reset-failed $1 2>/dev/null; tail -2 $S3/logs/$1.log"
 }
 ssh spark-3 "systemd-run --user --unit=q4b-tenants -p StandardOutput=append:$S3/results/gated2-gpu-tenants.log /bin/bash -c 'while true; do echo == \$(date -Is); nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader; nvidia-smi pmon -c 1 -s u | grep -v \"#\"; sleep 15; done'" >/dev/null
-gate; claim
-say "block r5-BLNHC"
-run_s3 q4b-g2-r5blnhc "KV_LAYOUT=BLNHC RUN_NAME=layout/r5-BLNHC SKIP_MMLU=1 EXTRA_ARGS=\"--max-num-batched-tokens 16384\" $S3/run-arm.sh q4nvfp4 0.55 RadixArk/Qwen4-35B-A3B-NVFP4 64"
-gate; claim
-say "block prod-gap"
-run_s3 q4b-g2-prodgap "$S3/prod-gap.sh none"
+# blocks: pairs of UNIT 'COMMAND' from the arguments (default: Dec 15's r5-BLNHC + prod-gap)
+[ $# -gt 0 ] || set -- q4b-g2-r5blnhc "KV_LAYOUT=BLNHC RUN_NAME=layout/r5-BLNHC SKIP_MMLU=1 EXTRA_ARGS=\"--max-num-batched-tokens 16384\" $S3/run-arm.sh q4nvfp4 0.55 RadixArk/Qwen4-35B-A3B-NVFP4 64" q4b-g2-prodgap "$S3/prod-gap.sh none"
+while [ $# -ge 2 ]; do
+  gate; claim
+  say "block $1"
+  run_s3 "$1" "$2"
+  shift 2
+done
 say "all blocks done"
