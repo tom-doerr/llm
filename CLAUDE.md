@@ -795,8 +795,11 @@ the Python API server: `RUST_FRONTEND=1` only with `KVOBS=0`; nas-infra 8c17b29 
 `vllm-watchdog.sh` redeploys `deploy-qwen4.sh`; rollback = `./deploy.sh --no-build` (Qwen3.6). Smoke test Dec 15:
 thinking on/off, tools, image, DSPy, /kvobs OK. **Single stream: 28-29 tok/s, TTFT 0.17-0.19 s with spark-2's LTX
 video renderer idle; 15 tok/s, TTFT 0.3-0.5 s while it renders (GPU time-slicing, vLLM gets ~44 %).**
-**KV offload measured Dec 15 (NVFP4, production replay c64): 332 vs 492 requests/h without, prefix hits unchanged
-(20 %): not in prod** (repeat runs off/on/off/on in progress with spark-3's GPU tenants logged).
+**KV offload, Dec 15 (NVFP4 0.55, replay c64, off/on interleaved, GPU tenants logged in `qwen4-bench/results/
+repeat-offload/`): ON was FASTER, 492/536 vs 228/360 req/h, 227/256 vs 126/186 generated tok/s at the same ~63
+running, prefix hits not higher.** (The first "332 vs 492, worse" compared against the Dec 9 baseline: days aren't
+comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (default LBHNC);
+`VLLM_KV_CACHE_LAYOUT=BLNHC` without offload is under test (`layout-test.sh`, `KV_LAYOUT=` in arm.sh).
 Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
 pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
 
