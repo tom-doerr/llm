@@ -12,6 +12,11 @@
 #        KVOBS=1        kvobs (nas-infra services/vllm-kvobs): engine plugin + middleware. Needs the Python API
 #                       server, so it cannot combine with RUST_FRONTEND=1.
 #        RUST_FRONTEND=0  1 = the Rust API server the Dec 9 benchmark ran with (requires KVOBS=0).
+#        METRICS=1      observability (Dec 16, user: "improve the logging"): KV residency metrics (1 % of blocks
+#                       sampled: block lifetime, idle time before eviction, reuse gaps), CUDA-graph and MFU metrics,
+#                       per-step iteration log lines (prefill/decode requests + tokens, GPU ms), and
+#                       usage.prompt_tokens_details.cached_tokens in responses. Overhead measured on spark-3 first.
+#                       The container log rotates (5 x 100 MB): iteration lines are ~3/s.
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
 # Rollback: ./deploy.sh --no-build (Qwen3.6, ~3 min).
 set -euo pipefail
@@ -22,6 +27,7 @@ MODEL_REV=b5e5f103                     # the revision benchmarked Dec 9 (snapsho
 GPU_MEM="${GPU_MEM:-0.55}"
 KVOBS="${KVOBS:-1}"
 RUST_FRONTEND="${RUST_FRONTEND:-0}"
+METRICS="${METRICS:-1}"   # spark-3 check Dec 16: no overhead within noise (40.3 vs 40.9 tok/s single stream)
 NAME=vllm_node                         # same name as deploy.sh: watchdog, monitor and crash-log tools use it
 
 if [ "${1:-}" = stop ]; then
@@ -51,6 +57,9 @@ if [ "$KVOBS" = 1 ]; then
     KVOBS_ARGS="--middleware kvobs.middleware.KVObsMiddleware"
 fi
 [ "$RUST_FRONTEND" = 1 ] && ENV_ARGS="$ENV_ARGS -e VLLM_USE_RUST_FRONTEND=1"
+METRICS_ARGS=""
+[ "$METRICS" = 1 ] && METRICS_ARGS="--kv-cache-metrics --cudagraph-metrics --enable-mfu-metrics \
+  --enable-logging-iteration-details --enable-prompt-tokens-details"
 
 # No --reasoning-effort-map (measured Dec 15 on spark-2): Qwen4's encoder takes efforts xhigh/high/low/off only,
 # and vLLM sets enable_thinking = (effort != "none") AFTER any map, so "none" -> "off" gives the contradictory pair
@@ -61,7 +70,7 @@ SPEC='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration"
 # --kv-cache-dtype fp8: an nvfp4 KV cache fails on SM121. Engram disk_offload: the 20.5 GB n-gram table stays in
 # the checkpoint files (page cache), read per step, instead of a pinned host copy.
 CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 16g \
-  --ulimit nofile=1048576:1048576 \
+  --ulimit nofile=1048576:1048576 --log-opt max-size=100m --log-opt max-file=5 \
   -v /home/tom/.cache/huggingface:/root/.cache/huggingface -v /home/tom/.cache/vllm:/root/.cache/vllm \
   $ENV_ARGS $IMAGE $MODEL --served-model-name $MODEL \
   --host 0.0.0.0 --port 8000 --trust-remote-code --tensor-parallel-size 1 --max-model-len 262144 \
@@ -70,7 +79,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
   --max-num-batched-tokens 16384 --generation-config auto \
-  $KVOBS_ARGS ${EXTRA_VLLM_ARGS:-}"
+  $KVOBS_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 if [ "${1:-}" = check ]; then
     echo "preflight OK: $IMAGE and $MODEL ($(basename "$snap"), $nshards shards) on spark-2"

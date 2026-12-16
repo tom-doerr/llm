@@ -22,12 +22,13 @@ cleanup() { release; ssh spark-3 "systemctl --user stop q4b-tenants 2>/dev/null"
 trap cleanup EXIT
 claim() {
   if ! claimed; then
+    local start; start=$(wc -l < "$LOG")   # only lines after this one count (Dec 16: an old "starting" line matched)
     echo "=== $(date -Is) Qwen4 gated2 test block" >> "$LOG"
     systemd-run --user --unit gpu-run-q4gated2 -p StandardOutput=append:$LOG -p StandardError=append:$LOG \
       -E CLAIM="45 minutes" "$GPURUN" spark-3 $HOLD \
-      "Qwen4 KV layout + frontend/CPU/clock latency tests, yielding to idea-rank input (Dec 15)" \
+      "${REASON:-Qwen4 bench blocks (llm/qwen4-bench), yielding to idea-rank input}" \
       -- --rm --entrypoint sleep vllm-node-aug 4h >/dev/null
-    until sed -n '/gated2 test block/,$p' "$LOG" | tail -5 | grep -q "starting $HOLD"; do
+    until tail -n +$((start + 1)) "$LOG" | grep -q "starting $HOLD"; do
       systemctl --user is-active -q gpu-run-q4gated2 || { say "gpu-run gave up"; tail -3 "$LOG"; exit 1; }; sleep 10; done
     say "claimed"
   fi
