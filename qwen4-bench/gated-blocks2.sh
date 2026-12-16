@@ -41,6 +41,14 @@ gate() {
   while w=$(gate_wait); [ "$w" != 0 ]; do sleep 60; done
   say "idea-rank quiet for 10 min"
 }
+gpu_quiet() {  # Dec 16: are spark-3's other GPU tenants near idle? (sitecam-finder at 93 % SM halved our single-stream
+  # numbers.) Sum of per-process SM % over 3 one-second samples; checked after claiming (the paused renderers are MPS
+  # clients too), while our own server is stopped between blocks.
+  local busy
+  busy=$(ssh spark-3 'nvidia-smi pmon -c 3 -s u' | awk '!/^#/ && $4 ~ /^[0-9]+$/ {s += $4} END {print s + 0}')
+  [ "$busy" -lt 30 ] && return 0
+  say "spark-3 GPU busy without our server (SM sum $busy over 3 samples)"; return 1
+}
 run_s3() {  # run_s3 UNIT COMMAND (absolute paths: systemd expands a leading $WORD itself)
   ssh spark-3 "systemd-run --user --unit=$1 -p StandardOutput=append:$S3/logs/$1.log -p StandardError=append:$S3/logs/$1.log /bin/bash -c '$2'" >/dev/null
   while ssh spark-3 "systemctl --user is-active -q $1"; do sleep 30; done
@@ -51,6 +59,7 @@ ssh spark-3 "systemd-run --user --unit=q4b-tenants -p StandardOutput=append:$S3/
 [ $# -gt 0 ] || set -- q4b-g2-r5blnhc "KV_LAYOUT=BLNHC RUN_NAME=layout/r5-BLNHC SKIP_MMLU=1 EXTRA_ARGS=\"--max-num-batched-tokens 16384\" $S3/run-arm.sh q4nvfp4 0.55 RadixArk/Qwen4-35B-A3B-NVFP4 64" q4b-g2-prodgap "$S3/prod-gap.sh none"
 while [ $# -ge 2 ]; do
   gate; claim
+  if ! gpu_quiet; then say "releasing the claim, retrying in 10 min"; release; sleep 600; continue; fi
   say "block $1"
   run_s3 "$1" "$2"
   shift 2

@@ -18,6 +18,8 @@
 #                       usage.prompt_tokens_details.cached_tokens in responses. Overhead measured on spark-3 first.
 #                       The container log rotates (5 x 100 MB): iteration lines are ~3/s.
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
+#        SPEC_JSON='{...}'  speculative config for a production test window (default: MTP 1). A watchdog redeploy
+#                       does not set it, so a crash falls back to the default configuration.
 #        LABEL='why'    recorded in qwen4-bench/prod-deploys.jsonl (every deploy appends one line there: times,
 #                       label, ~/llm git rev, image id, model rev, KV size, full command), so production metrics can
 #                       be split by configuration window. The watchdog's redeploys appear with LABEL unset.
@@ -68,7 +70,8 @@ METRICS_ARGS=""
 # and vLLM sets enable_thinking = (effort != "none") AFTER any map, so "none" -> "off" gives the contradictory pair
 # (enable_thinking=True, off) = 400. A client that wants no thinking sends chat_template_kwargs enable_thinking false;
 # none/minimal/medium/max fail loudly with a 400 (Tom: never log one effort while another runs).
-SPEC='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
+SPEC_DEFAULT='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
+SPEC="${SPEC_JSON:-$SPEC_DEFAULT}"   # SPEC_JSON: a production test window (Dec 16); the watchdog never sets it
 # --max-num-batched-tokens 16384: with MTP the image otherwise drops the step budget to 2048 (measured Dec 9).
 # --kv-cache-dtype fp8: an nvfp4 KV cache fails on SM121. Engram disk_offload: the 20.5 GB n-gram table stays in
 # the checkpoint files (page cache), read per step, instead of a pinned host copy.
