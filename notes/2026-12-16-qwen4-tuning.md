@@ -63,7 +63,38 @@ Single stream: k=1..4, lm_head NVFP4 k=1..3, DFlash2 (7 drafts; per-token and bl
 k=1 (+MMLU-Pro), k=1/k=2 + lm_head NVFP4, DFlash2, k schedule 1-4:3, 5-16:2, 17+:1, prefix-match-unit 64 + shared
 checkpoints, bf16 SSM state (+MMLU-Pro), k=1 repeat.
 
-(results pending)
+**GPU-quiet gate (added 16:5xZ):** the first k=1 block (15:47Z) ran while `sitecam-finder` (an MPS client) held
+spark-3 at 93 % SM: 17-20 tok/s instead of 40, discarded. Since then each claim checks the per-process SM sum (3 s,
+`nvidia-smi pmon`) and releases + retries in 10 min while it is >= 30 (it checks at the claim only, not between blocks).
+
+Single stream (`mtp_probe.py`, 3 prompt kinds x temp 0/default, 400 tokens, thinking off, median of 4 round-robin
+rounds; 16:26-17:41Z). tok/s, with tokens per verify step in brackets:
+
+| config | prose T0 | prose Tdef | code T0 | code Tdef | json T0 | json Tdef |
+|---|---|---|---|---|---|---|
+| k1 (repeat of program 1) | 43.9 (1.73) | 43.9 (1.69) | 49.5 (1.90) | 48.7 (1.88) | 44.9 (1.96) | 42.7 (1.95) |
+| k2 | 39.8 (2.15) | 38.5 (2.11) | 44.2 (2.66) | 41.2 (2.57) | 49.2 (2.81) | 52.4 (2.78) |
+| k3 | 44.7 (2.43) | 42.6 (2.29) | 62.6 (3.34) | 59.8 (3.25) | 67.5 (3.59) | 68.3 (3.64) |
+| k4 | 38.7 (2.54) | 37.9 (2.57) | 57.4 (3.67) | 52.1 (3.31) | 64.5 (4.33) | 66.9 (4.30) |
+| k1 + draft lm_head nvfp4 | 52.9 (1.72) | 51.3 (1.71) | 52.0 (1.90) | 52.9 (1.87) | 60.2 (1.96) | 58.7 (1.94) |
+| k2 + draft lm_head nvfp4 | 54.5 (2.15) | 55.2 (2.13) | 68.7 (2.67) | 67.2 (2.60) | 74.1 (2.81) | 73.4 (2.81) |
+| k3 + draft lm_head nvfp4 | 52.1 (2.42) | 51.9 (2.34) | 70.5 (3.29) | 70.0 (3.09) | 80.5 (3.59) | 77.6 (3.60) |
+
+Per-position acceptance (temp 0): prose 0.73 / 0.45 / 0.25 / 0.11, code 0.90 / 0.77 / 0.64 / 0.45, json
+0.94 / 0.88 / 0.81 / 0.74. Readings:
+- **Draft lm_head NVFP4 is the biggest single-stream lever: +15-30 % at every k, acceptance unchanged** (0.73 vs
+  0.72 at position 1). It only changes the draft's proposals; the target still verifies every token, so output is
+  unaffected. Each draft step reads the 248,320 x 2048 lm_head: ~1 GB in BF16, ~0.3 GB in NVFP4.
+- Without it, k >= 2 barely pays: every extra draft step costs a full BF16 lm_head read.
+- With it, k=2 is best for prose and k=3 for code/json (k=3 vs k=2: prose -5 %, code +3 %, json +8 %).
+- Still single blocks in a fixed order on a shared GPU (k1b at 16:26Z, lm_head blocks 17:07-17:41Z): differences
+  under ~10 % are noise.
+- **DFlash2 cannot run in this image:** `Qwen4ExpForConditionalGenerationConfig.verify_and_update_config`
+  (`vllm/model_executor/models/config.py`) allows only `mtp`, `ngram`, `ngram_gpu`, and the Qwen4Exp model code
+  (`vllm/models/qwen4_exp/`) has no aux-hidden-state capture, which DFlash2 needs (target layers 19/23/27/31/35).
+  The reported 175 tok/s used a patched vLLM. Both DFlash2 blocks died at startup (17:41-17:42Z).
+
+Replay c64 blocks: running from 17:43Z.
 
 ## Production windows
 See `qwen4-bench/prod-deploys.jsonl`. Summary:
@@ -72,4 +103,26 @@ See `qwen4-bench/prod-deploys.jsonl`. Summary:
 |---|---|---|---|
 | 2026-12-15 18:03 | 2026-12-16 ~08:21 | base | Qwen4 rollout |
 | 2026-12-16 08:47 | 15:18 | base | watchdog redeploy after outage; spark-2 video renderer stopped 10:39Z |
-| 2026-12-16 15:21 | | base + metrics/logging | user: improve logging |
+| 2026-12-16 15:21 | 16:09 | base + metrics/logging | user: improve logging |
+| 16:13 | 17:13 | W1: MTP1 + draft lm_head nvfp4 | production test window (user: "keep restarting the production server") |
+| 17:16 | 18:16 | W2: baseline MTP1 | |
+| 18:16 | 18:16 | W3: DFlash2 7 drafts: DIED at startup (image refuses DFlash2), fallback to baseline 18:17-18:20 | |
+| 18:23 | ~19:23 | W4: MTP2 + draft lm_head nvfp4 | |
+| ~19:26 | | W5 = W1 repeat, then W6 = W2 repeat, W7 = W4 repeat, 60 min each, then the default | |
+
+Runner `qwen4-bench/prod-windows.sh` (user unit `q4-prod-windows`, log `~/qwen4-bench-data/q4-prod-windows.log`); it
+stops the watchdog only during a deploy, and a failed start redeploys the default. Every start is in
+`prod-deploys.jsonl` (start/healthy, label, llm git rev, image id, model rev, KV tokens, full command); compare
+windows with `qwen4-bench/prod_window_stats.py` (Prometheus; 15 min warm-up dropped).
+
+First production comparison (UTC, 15 min warm-up dropped; load differs between windows):
+
+| window | gen tok/s | req/h | running | ITL mean ms | ITL p50 ms | tok/step | prefix hit |
+|---|---|---|---|---|---|---|---|
+| base + metrics 15:36-16:09 | 237 | 650 | 56 | 363 | 200 | 1.55 | 0.40 |
+| W1 lm_head nvfp4 16:27-17:13 | 235 | 616 | 51 | 331 | 183 | 1.53 | 0.34 |
+| W2 baseline 17:31-18:17 | 227 | 505 | 55 | 353 | 188 | 1.51 | 0.34 |
+
+At ~55 running requests the draft lm_head is a small share of each step (expert + KV reads dominate), so W1's
+~6 % lower ITL is within window-to-window noise until the repeats are in.
+

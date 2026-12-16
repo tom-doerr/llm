@@ -9,14 +9,16 @@ cd /home/tom/llm
 WINDOW_MIN=${WINDOW_MIN:-60}
 MTP='"method":"mtp","index_share_for_mtp_iteration":true'
 DFL='"method":"dflash","model":"RadixArk/Qwen4-35B-A3B-Dflash2","num_speculative_tokens":7'
+# Window list: arguments "LABEL|SPEC_JSON" (empty SPEC_JSON = the default), else the list below. FIRST_SLEEP_MIN: wait
+# this long before the first window (to let a window started by an earlier run finish).
+# DFlash2 is not here: the qwen4 image refuses it (config.py Qwen4ExpForConditionalGenerationConfig allows only
+# mtp/ngram/ngram_gpu; Dec 16 19:16 W3 died at startup with that NotImplementedError).
 windows=(
   "W1 MTP1 + draft lm_head nvfp4|{$MTP,\"num_speculative_tokens\":1,\"draft_lm_head_quantization\":\"nvfp4\"}"
   "W2 baseline MTP1|"
-  "W3 DFlash2 7 drafts|{$DFL}"
   "W4 MTP2 + draft lm_head nvfp4|{$MTP,\"num_speculative_tokens\":2,\"draft_lm_head_quantization\":\"nvfp4\"}"
-  "W5 DFlash2 7 drafts (repeat)|{$DFL}"
-  "W6 baseline MTP1 (repeat)|"
 )
+[ $# -gt 0 ] && windows=("$@")
 say() { echo "$(date -Is) $*"; }
 deploy() {  # deploy LABEL SPEC_JSON
   systemctl --user stop vllm-watchdog
@@ -28,6 +30,7 @@ deploy() {  # deploy LABEL SPEC_JSON
   systemctl --user start vllm-watchdog
   return $ok
 }
+sleep $(( ${FIRST_SLEEP_MIN:-0} * 60 ))
 for w in "${windows[@]}"; do
   label=${w%%|*} spec=${w#*|}
   say "window $label: $spec"
