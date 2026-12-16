@@ -808,8 +808,14 @@ table in memory 48.9 (noise +-2-3).** spark-2 production gives 28.8 with the ren
 renders): frontend, CPU, clock, driver (same 580.159.03), kernel, image are ruled out; suspect was time-slicing
 against spark-2's MPS server (9-14 % SM even when idle): `mps-interference.sh` (Dec 15) was INCONCLUSIVE (its MPS
 load clients never ran, nothing verified they did; soarm-vision3d at 13-42 % SM cost ~32 %, roughly in proportion).
-Next: `quiet-probe-spark2.sh` (probes production when < 2 requests run, with tenants/clock/temp/buddyinfo; result in
-`~/qwen4-bench-data/quiet-probe-spark2.txt`), then a load generator that verifies its SM share. spark-1 runs Timeslice
+**Dec 16: spark-2's video renderer STOPPED (user) → vLLM ~144 → ~300 tok/s generated at 62-70 running (10 min
+each; log `~/qwen4-bench-data/vllm-watch-20261216.txt`).** Its per-clip model staging also starved spark-2's RAM (0.6 GiB
+at 09:22, vLLM down 09:21-09:47; the watchdog's first redeploy hit "name already in use"). **Engram `disk_offload`
+is NOT the bottleneck:** prod reads its rows per step from the model files (`ngram_embedding.py` `_read_rows`: fadvise
++ serial preadv); the 19.1 GiB table was ~0 % in page cache and vLLM did ~3.7k SSD reads/s (205 µs), but pinning it
+(`qwen4-bench/engram_pin.py`, mlock, 10 min) gave 0 reads/s and ~270 vs ~309 tok/s (noise). Page-cache warming alone
+doesn't hold (98 % → 35 % in 5 min). The quiet probe never ran (no quiet minute before 08:00). Next, if wanted: a
+load generator that verifies its SM share. spark-1 runs Timeslice
 SHORT; spark-2/3 Default (the short slice is a sudo one-liner, only worth staging once interference is shown).
 **spark-3 bench neighbours not paused by gpu-run: `qwen-metric-api` (69 % SM while scoring: stop it, gated-blocks2
 does), MiniCPM (voice app, 19-21.5 GB; since Dec 15 it unloads within ~15 s of a gpu-run/gpu-claim:spark-3
