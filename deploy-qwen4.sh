@@ -18,6 +18,9 @@
 #                       usage.prompt_tokens_details.cached_tokens in responses. Overhead measured on spark-3 first.
 #                       The container log rotates (5 x 100 MB): iteration lines are ~3/s.
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
+#        LABEL='why'    recorded in qwen4-bench/prod-deploys.jsonl (every deploy appends one line there: times,
+#                       label, ~/llm git rev, image id, model rev, KV size, full command), so production metrics can
+#                       be split by configuration window. The watchdog's redeploys appear with LABEL unset.
 # Rollback: ./deploy.sh --no-build (Qwen3.6, ~3 min).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -100,6 +103,19 @@ until curl -sf -m 5 http://192.168.110.2:8000/health >/dev/null; do
     sleep 10
 done
 echo "$(date -Is) healthy after $(( $(date +%s) - t0 )) s"
+DEPLOY_LOG="$(pwd)/qwen4-bench/prod-deploys.jsonl"
+python3 - "$DEPLOY_LOG" "$t0" "${LABEL:-}" "$CMD" \
+  "$(git rev-parse --short HEAD)$(git diff --quiet -- deploy-qwen4.sh || echo -dirty)" \
+  "$(ssh spark-2 "docker inspect -f '{{.Image}}' $NAME")" "$(basename "$snap")" \
+  "$(ssh spark-2 "docker logs $NAME 2>&1" | grep -o 'GPU KV cache size: [0-9,]* tokens' | tail -1)" <<'PY'
+import json, sys, datetime as dt
+log, t0, label, cmd, rev, image, model_rev, kv = sys.argv[1:]
+utc = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat(timespec="seconds")
+open(log, "a").write(json.dumps({"start": utc(int(t0)), "healthy": utc(dt.datetime.now().timestamp()),
+    "label": label or "(none: watchdog or unlabelled)", "llm_rev": rev, "image": image, "model_rev": model_rev,
+    "kv": kv, "cmd": " ".join(cmd.split())}) + "\n")
+PY
+echo "recorded in $DEPLOY_LOG"
 ssh spark-2 "docker logs $NAME 2>&1" | grep -E -i "KV cache|maximum concurrency|engram|speculative" | tail -6
 echo "API (clients): http://spark-2:8000/v1   direct: http://192.168.110.2:8000/v1"
 echo "Logs: ssh spark-2 'docker logs -f $NAME'"

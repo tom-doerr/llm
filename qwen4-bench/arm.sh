@@ -23,8 +23,25 @@ q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-s
          --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4
          --engram-config "{\"disk_offload\": ${ENGRAM_DISK:-true}}")
 # NO_MTP=1: no speculative decoding; ENGRAM_DISK=false: the n-gram table in (pinned host) memory, not read from disk
-# MTP_K=n: n draft tokens per step (default 1 = production)
-[ "${NO_MTP:-0}" = 1 ] || q4flags+=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_K:-1},\"index_share_for_mtp_iteration\":true}")
+# Speculative decoding (Dec 16). Named options, no JSON in the environment (the gated runner's quoting strips quotes):
+#   MTP_K=n          n MTP draft tokens per step (default 1 = production)
+#   LMHEAD_Q=fp8|nvfp4  quantize the drafter's copy of the shared lm_head (BF16 in RadixArk: ~1 GB read per draft step)
+#   KSCHED=a:b:k,... draft count by batch size, e.g. 1:4:3,5:16:2,17:256:1 (num_speculative_tokens_per_batch_size)
+#   SPEC=dflash [DFLASH_K=7] [DFLASH_BLOCK=1]  RadixArk/Qwen4-35B-A3B-Dflash2 drafter instead of MTP
+#   NO_MTP=1         no speculative decoding
+spec=""
+if [ "${SPEC:-mtp}" = dflash ]; then
+  spec="\"method\":\"dflash\",\"model\":\"RadixArk/Qwen4-35B-A3B-Dflash2\",\"num_speculative_tokens\":${DFLASH_K:-7}"
+  [ "${DFLASH_BLOCK:-0}" = 1 ] && spec="$spec,\"rejection_sample_method\":\"block\""
+else
+  spec="\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_K:-1},\"index_share_for_mtp_iteration\":true"
+fi
+[ -n "${LMHEAD_Q:-}" ] && spec="$spec,\"draft_lm_head_quantization\":\"$LMHEAD_Q\""
+if [ -n "${KSCHED:-}" ]; then
+  sched=$(echo "$KSCHED" | tr ',' '\n' | awk -F: '{printf "%s[%s,%s,%s]", (NR>1?",":""), $1, $2, $3}')
+  spec="$spec,\"num_speculative_tokens_per_batch_size\":[$sched]"
+fi
+[ "${NO_MTP:-0}" = 1 ] || q4flags+=(--speculative-config "{$spec}")
 q4env=(-e VLLM_USE_RUST_FRONTEND=$([ "${PY_FRONTEND:-0}" = 1 ] && echo 0 || echo 1) -e VLLM_ENGINE_READY_TIMEOUT_S=1800
        -v "$HOME/.cache/vllm-q4:/root/.cache/vllm")
 # PY_FRONTEND=1: the Python API server (production's, for kvobs); KVOBS=1 (needs PY_FRONTEND=1): production's kvobs
