@@ -94,7 +94,21 @@ Per-position acceptance (temp 0): prose 0.73 / 0.45 / 0.25 / 0.11, code 0.90 / 0
   (`vllm/models/qwen4_exp/`) has no aux-hidden-state capture, which DFlash2 needs (target layers 19/23/27/31/35).
   The reported 175 tok/s used a patched vLLM. Both DFlash2 blocks died at startup (17:41-17:42Z).
 
-Replay c64 blocks: running from 17:43Z.
+Replay c64 (15 min of the production-like replay at 64 concurrent requests; one block each):
+
+| config (UTC start) | output tok/s | prompt tok/s | req/h | preempt | prefix hit | accept | TTFT p50 s | decode/stream p50 |
+|---|---|---|---|---|---|---|---|---|
+| k1 (17:43) | 205 | 1635 | 420 | 19 | 8.1 % | 0.56 | 6.1 | 3.7 |
+| k1 + lm_head nvfp4 (19:23) | 216 | 1870 | 452 | 25 | 8.2 % | 0.54 | 6.0 | 3.9 |
+| k2 + lm_head nvfp4 (19:44) | 212 | 1612 | 472 | 33 | 2.0 % | 0.44 | 108 | 4.9 |
+
+- lm_head nvfp4 at c64: +5 % output, +14 % prompt throughput, same acceptance.
+- k=2 at c64 gains nothing in total output, and TTFT p50 went from 6 s to 108 s with a 2 % prefix hit rate (more
+  preemptions): drafts reserve KV slots for every request in flight. Not for the batch load.
+- MMLU-Pro (400 questions, thinking off) on k1: 0.810 (324/400); the reference for the bf16-SSM-state block.
+
+**Decision (Dec 16 ~20:40Z): `deploy-qwen4.sh` default = MTP1 + draft lm_head nvfp4** (lossless; also what any
+watchdog redeploy now starts). W6 (baseline) was deployed before this change.
 
 ## Production windows
 See `qwen4-bench/prod-deploys.jsonl`. Summary:
@@ -108,7 +122,20 @@ See `qwen4-bench/prod-deploys.jsonl`. Summary:
 | 17:16 | 18:16 | W2: baseline MTP1 | |
 | 18:16 | 18:16 | W3: DFlash2 7 drafts: DIED at startup (image refuses DFlash2), fallback to baseline 18:17-18:20 | |
 | 18:23 | ~19:23 | W4: MTP2 + draft lm_head nvfp4 | |
-| ~19:26 | | W5 = W1 repeat, then W6 = W2 repeat, W7 = W4 repeat, 60 min each, then the default | |
+| 19:25 | 20:25 | W5: W1 repeat | |
+| 20:28 | ~21:28 | W6: W2 repeat (baseline) | |
+| ~21:28 | ~22:28 | W7: W4 repeat, then the default (from now MTP1 + lm_head nvfp4) | |
+
+Production windows W1-W5 (15 min warm-up dropped): running requests fell 55 -> 34 and the prefix hit rate 0.34 ->
+0.12 over the evening, so these windows compare load, not configurations. W4 (MTP2): TTFT p50 8.6 s vs 2.7-3.0 s,
+acceptance 0.41 per draft, 1.81 tokens per step. The spark-3 replay at fixed concurrency is the cleaner comparison.
+
+| window | gen tok/s | req/h | running | KV | ITL mean ms | ITL p50 | TTFT p50 s | accept | tok/step | hit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| W1 lm_head nvfp4 16:27-17:13 | 235 | 616 | 51 | 0.79 | 331 | 183 | 3.0 | 0.53 | 1.53 | 0.34 |
+| W2 baseline 17:31-18:16 | 230 | 512 | 55 | 0.70 | 353 | 188 | 2.7 | 0.51 | 1.51 | 0.34 |
+| W4 MTP2 + lm_head nvfp4 18:37-19:22 | 218 | 468 | 43 | 0.78 | 350 | 191 | 8.6 | 0.41 | 1.81 | 0.20 |
+| W5 lm_head nvfp4 19:40-20:25 | 203 | 447 | 34 | 0.82 | 263 | 139 | 6.1 | 0.59 | 1.59 | 0.12 |
 
 Runner `qwen4-bench/prod-windows.sh` (user unit `q4-prod-windows`, log `~/qwen4-bench-data/q4-prod-windows.log`); it
 stops the watchdog only during a deploy, and a failed start redeploys the default. Every start is in

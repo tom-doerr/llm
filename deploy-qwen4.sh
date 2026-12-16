@@ -70,7 +70,9 @@ METRICS_ARGS=""
 # and vLLM sets enable_thinking = (effort != "none") AFTER any map, so "none" -> "off" gives the contradictory pair
 # (enable_thinking=True, off) = 400. A client that wants no thinking sends chat_template_kwargs enable_thinking false;
 # none/minimal/medium/max fail loudly with a 400 (Tom: never log one effort while another runs).
-SPEC_DEFAULT='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
+# draft_lm_head_quantization nvfp4 since Dec 16 (lossless: only the drafter's proposals change, the target verifies
+# every token; single stream +15-30 %, c64 replay +5 %, ran 2 h in production windows W1/W5; notes/2026-12-16-qwen4-tuning.md)
+SPEC_DEFAULT='{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true,"draft_lm_head_quantization":"nvfp4"}'
 SPEC="${SPEC_JSON:-$SPEC_DEFAULT}"   # SPEC_JSON: a production test window (Dec 16); the watchdog never sets it
 # --max-num-batched-tokens 16384: with MTP the image otherwise drops the step budget to 2048 (measured Dec 9).
 # --kv-cache-dtype fp8: an nvfp4 KV cache fails on SM121. Engram disk_offload: the 20.5 GB n-gram table stays in
