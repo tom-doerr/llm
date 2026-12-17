@@ -808,8 +808,12 @@ compare with `qwen4-bench/prod_window_stats.py`):** production default = MTP1 + 
 drains it in the router first (DRAIN_WAIT), `SPEC_JSON=` sets a test window's speculative config, `LABEL=` records why.
 MTP k>=2 starves KV under batch load (each request holds 2+k SSM state blocks per Mamba group: TTFT 6 -> 108 s at c64);
 `--mamba-ssm-cache-dtype bfloat16` halved the hybrid block (2112 -> ~1056 tokens): 0 preemptions, prefix hits 7 -> 30 %,
-TTFT p90 68 -> 5.5 s, MMLU-Pro equal; long-context quality check pending before production. DFlash2 is refused by
-the qwen4 image (no aux hidden-state capture in Qwen4Exp). spark-3 bench programs: `qwen4-bench/tune*-blocks.sh` via
+TTFT p90 68 -> 5.5 s, MMLU-Pro equal; long-context quality check pending before production. Single stream best =
+MTP k4 + lm_head nvfp4 (prose ~55, code ~80, json ~97 tok/s; k>=5 needs the QSA ring fix and gains nothing):
+the interactive-instance setting. DFlash2 runs with our port (`qwen4-bench/patches/dflash2/`, arm.sh `PATCH_DIR`):
+single stream ~= MTP k4, but at c64 acceptance collapses (0.14) and MMLU-Pro fell 0.81 -> 0.775: not usable.
+ReplaySSM rejects speculative decoding on GDN. **Public write-up (configs + numbers only):
+https://gist.github.com/tom-doerr/a3893c7ad2ddfa6f631feca363580143** (Dec 17). spark-3 bench programs: `qwen4-bench/tune*-blocks.sh` via
 `gated-blocks2.sh` (now waits for a quiet GPU: other MPS clients halved single-stream numbers).
 **Single stream, spark-3 bench (Dec 15, `prod-gap.sh`, renderers off): MTP 49 vs 26 tok/s without (keep it);
 Rust 50.5, Python 45.8, Python+kvobs (= prod) 47.3, slow cores 49.4, fast cores 49.6, 2100 MHz 47.8, n-gram
