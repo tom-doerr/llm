@@ -842,6 +842,15 @@ support image input" unless the model entry declares them: `modalities` (`input:
 never set output to the full 262144). Image input verified end-to-end Dec 17 (read tool + 64x64 PNG -> "Red");
 the model card carries `vision_config` (`Qwen4MoeForConditionalGeneration`), thinking streams in the OpenAI
 response's `reasoning` field (qwen4 parser). Config backup: `opencode.json.bak-20261217-image-input`.
+**Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
+`Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
+effort level is literally one inserted system message, "Reasoning effort is set to <level>."
+(`REASONING_INSTRUCTIONS`), "off" additionally renders assistant turns with thinking off. The encoder's
+`THINKING_MAPPING` is deterministic: **(None, None) -> "high"**, so any client sending neither
+enable_thinking nor reasoning_effort (opencode does) runs at exactly **high**, every request carrying that
+system line; conflict pairs ((False, low/high/xhigh), (True, off)) raise "conflict thinking settings" = the
+Dec 15 400s. Pipe-probe at prod sampling (temp 1.0): reasoning_tokens default 93/253 vs low 49, high 86,
+xhigh 223 — spread is sampling noise, the mapping is exact.
 
 **REPLACED Dec 15 2026 19:03 by Qwen4 NVFP4 (`deploy-qwen4.sh`, block "Qwen4 rollout" above); this section is
 history.** **Status until then: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
