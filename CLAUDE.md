@@ -802,6 +802,15 @@ comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (
 `VLLM_KV_CACHE_LAYOUT=BLNHC` alone: single stream unchanged (48.3 vs 49.1 tok/s); under load maybe +10-20 %
 (r3-BLNHC 191 vs 155-186 tok/s), NOT proven: KV size is set at startup from free memory, so neighbours' memory
 (MiniCPM 21.5 GB) shrank r5's KV to 1.76M and gave 38 preemptions. Fix KV size before testing again.
+**Dec 16-17 tuning (`notes/2026-12-16-qwen4-tuning.md`, every production window in `qwen4-bench/prod-deploys.jsonl`,
+compare with `qwen4-bench/prod_window_stats.py`):** production default = MTP1 + `draft_lm_head_quantization: nvfp4`
+(lossless; single stream +15-30 %). **vLLM on :8001 behind `llm-router` (:8000) since Dec 17 04:11Z**; `deploy-qwen4.sh`
+drains it in the router first (DRAIN_WAIT), `SPEC_JSON=` sets a test window's speculative config, `LABEL=` records why.
+MTP k>=2 starves KV under batch load (each request holds 2+k SSM state blocks per Mamba group: TTFT 6 -> 108 s at c64);
+`--mamba-ssm-cache-dtype bfloat16` halved the hybrid block (2112 -> ~1056 tokens): 0 preemptions, prefix hits 7 -> 30 %,
+TTFT p90 68 -> 5.5 s, MMLU-Pro equal; long-context quality check pending before production. DFlash2 is refused by
+the qwen4 image (no aux hidden-state capture in Qwen4Exp). spark-3 bench programs: `qwen4-bench/tune*-blocks.sh` via
+`gated-blocks2.sh` (now waits for a quiet GPU: other MPS clients halved single-stream numbers).
 **Single stream, spark-3 bench (Dec 15, `prod-gap.sh`, renderers off): MTP 49 vs 26 tok/s without (keep it);
 Rust 50.5, Python 45.8, Python+kvobs (= prod) 47.3, slow cores 49.4, fast cores 49.6, 2100 MHz 47.8, n-gram
 table in memory 48.9 (noise +-2-3).** spark-2 production gives 28.8 with the renderer "idle" (15 while it
