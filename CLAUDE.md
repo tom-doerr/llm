@@ -845,7 +845,10 @@ support image input" unless the model entry declares them: `modalities` (`input:
 `limit.output` whenever `limit` is set; keep it far below context (vLLM 400s when prompt+max_tokens > 262144 —
 never set output to the full 262144). Image input verified end-to-end Dec 17 (read tool + 64x64 PNG -> "Red");
 the model card carries `vision_config` (`Qwen4MoeForConditionalGeneration`), thinking streams in the OpenAI
-response's `reasoning` field (qwen4 parser). Config backup: `opencode.json.bak-20261217-image-input`.
+ response's `reasoning` field (qwen4 parser). Config backup: `opencode.json.bak-20261217-image-input`.
+ OTel telemetry (spans -> Arize Phoenix, Dec 17 2026): see the **Arize Phoenix** section below — config flag
+ `experimental.openTelemetry: true` + `otel-phoenix-proxy` on :6007 (OTel JS exports JSON; Phoenix takes
+ protobuf only).
 **opencode reasoning effort = xhigh since Dec 17 2026 (Tom's call):** model-entry
 `options: {"reasoningEffort": "xhigh"}` — opencode 1.18.32 merges the model's `options` record into the request
 body (camelCase -> snake_case), so it becomes the top-level `reasoning_effort` the qwen4 encoder reads. Verified
@@ -1274,13 +1277,45 @@ private infra repo on Oct 28 2026 (unit still symlinked into `~/.config/systemd/
 
 **Workaround:** Use header-based logging instead of proxy since ai-gateway not available on ARM64.
 
-## Arize Phoenix (Jan 2026)
+## Arize Phoenix (runs on NAS; opencode telemetry wired Dec 17 2026)
 
-**Service:** `~/.config/systemd/user/phoenix.service`
-**Port:** 6006
-**Data:** `~/.local/share/phoenix/`
+**Phoenix itself runs on the NAS:** `arizephoenix/phoenix:12.31.2`, compose `/pool/services/phoenix/compose.yml`,
+Postgres = consolidated `nas-postgres`. UI `http://localhost:6006` (also `100.85.146.21:6006`).
+spark-1 `~/.config/systemd/user/phoenix.service` is only a **socat forward** (drop-in `20-forward-nas.conf`
+-> `nas.tail620cfa.ts.net:6006`); `phoenix-grpc.service` forwards :4317. `systemctl --user {status|restart} phoenix`.
 
-`systemctl --user {status|restart|stop} phoenix`
+**Ingestion constraints:** `/v1/traces` accepts **protobuf only** (`application/x-protobuf`); JSON -> `415
+Unsupported content type` (still true on Phoenix main). There is **no `/v1/logs` endpoint**. Projects are
+NOT auto-created per service.name: traces land in the project named by the resource attribute
+**`openinference.project.name`** or the `x-project-name` header, else `default`
+(`phoenix/utilities/project.py::get_project_name`).
+
+**opencode telemetry chain (all verified end-to-end Dec 17 2026):**
+opencode config `experimental.openTelemetry: true` + env `OTEL_EXPORTER_OTLP_ENDPOINT` (read once at module
+load; unset -> `Layer.empty`, no spans at all) -> OTel JS `OTLPTraceExporter@0.214.0`, which **hardcodes
+OTLP/JSON** (`JsonTraceSerializer`, no protobuf option; upstream still JSON on 1.18.33/35) -> incompatible
+with protobuf-only Phoenix -> **`otel-phoenix-proxy`** (`~/llm/otel-phoenix-proxy/server.mjs`, systemd user
+service `otel-phoenix-proxy.service`, listens `127.0.0.1:6007`, forwards `http://127.0.0.1:6006`): converts
+JSON->protobuf with protobufjs + vendored OTLP protos (`protos/opentelemetry/...`, entry
+`collector/trace/v1/trace_service.proto`); gotchas handled: trace/span ids arrive as **hex** strings (->
+Buffer), nanosecond timestamps as **strings** (-> `protobuf.util.Long`, exceeds Number.MAX_SAFE_INTEGER);
+protobufjs v8 `resolvePath` ignores include paths (overridden); `/v1/logs` accepted-and-dropped (logged,
+Phoenix has no logs endpoint). Env in `~/.zshrc` (opencode section):
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:6007` +
+`OTEL_RESOURCE_ATTRIBUTES=openinference.project.name=opencode`.
+
+**What lands in Phoenix (project `opencode`):** Effect runtime spans (`sql.execute`, `FileSystem.*`,
+`Config.get`, ...) + AI SDK spans **`ai.streamText` / `ai.streamText.doStream`** with attributes
+`ai.model.id`, `ai.model.provider`, `ai.usage` (**incl. `reasoningTokens`** + token details),
+`ai.prompt` (full message array), `session.id`. **No `reasoning_effort` attribute** — effort verification
+stays with request-body capture (xhigh verified Dec 17, see opencode block above).
+
+**Failure modes (no silent fallbacks):** proxy logs every request to the journal and answers 502 on
+conversion failure; but OTel `BatchSpanProcessor` drops batches on export failure (diag logger is not
+wired into opencode logs) — a dead proxy/socat = silently missing spans. opencode instances started
+**before** the env vars existed emit nothing until restarted. opencode 1.18.32 = anomalyco/opencode tag
+`v1.18.32` (TS line; v2.x is the Rust rewrite, which exports logs only, no spans — parity doc
+`packages/cli-rs/parity/deviations/G11-telemetry.md`).
 
 ## Langfuse (Jan 2026)
 
