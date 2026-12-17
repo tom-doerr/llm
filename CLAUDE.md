@@ -842,6 +842,14 @@ support image input" unless the model entry declares them: `modalities` (`input:
 never set output to the full 262144). Image input verified end-to-end Dec 17 (read tool + 64x64 PNG -> "Red");
 the model card carries `vision_config` (`Qwen4MoeForConditionalGeneration`), thinking streams in the OpenAI
 response's `reasoning` field (qwen4 parser). Config backup: `opencode.json.bak-20261217-image-input`.
+**opencode reasoning effort = xhigh since Dec 17 2026 (Tom's call):** model-entry
+`options: {"reasoningEffort": "xhigh"}` — opencode 1.18.32 merges the model's `options` record into the request
+body (camelCase -> snake_case), so it becomes the top-level `reasoning_effort` the qwen4 encoder reads. Verified
+by body capture (throwaway proxy :8015 -> :8013): main AND title/small-model requests both carry xhigh (small_model
+shares the entry). Provider-namespaced keys (`openai-compatible`/`openai`/`openaiCompatible`) do NOT map — they
+pass through as junk body fields; use the bare camelCase key only. The 1.18.32 model schema has no `variants`/
+`settings` fields; `options` is the only always-on lever (built-in openai-compatible variants would send
+reasoningEffort high/max anyway, and `max` 400s here). Backup: `opencode.json.bak-20261217-xhigh`.
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
 effort level is literally one inserted system message, "Reasoning effort is set to <level>."
