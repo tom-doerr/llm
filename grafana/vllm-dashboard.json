@@ -657,9 +657,8 @@
       },
       "fieldConfig": {
         "defaults": {
-          "max": 100,
           "min": 0,
-          "unit": "percent"
+          "unit": "short"
         },
         "overrides": [
           {
@@ -671,6 +670,25 @@
               {
                 "id": "unit",
                 "value": "watt"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*Clock MHz"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "MHz"
+              },
+              {
+                "id": "max"
               },
               {
                 "id": "custom.axisPlacement",
@@ -707,9 +725,19 @@
           "expr": "node_gpu_power_watts{instance=~\"spark-3.*\"}",
           "legendFormat": "spark-3 Power W",
           "refId": "D"
+        },
+        {
+          "expr": "node_gpu_clock_mhz{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 Clock MHz",
+          "refId": "E"
+        },
+        {
+          "expr": "node_gpu_clock_mhz{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 Clock MHz",
+          "refId": "F"
         }
       ],
-      "title": "GPU Utilization & Power",
+      "title": "GPU Utilization / Power / Clock",
       "type": "timeseries"
     },
     {
@@ -841,15 +869,88 @@
       "type": "gauge"
     },
     {
-      "datasource": {"type": "prometheus", "uid": "cfagbva82okjkf"},
-      "fieldConfig": {"defaults": {"custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}, "unit": "celsius"}},
-      "gridPos": {"h": 8, "w": 6, "x": 18, "y": 40},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "spanNulls": true
+          },
+          "unit": "celsius"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 40
+      },
       "id": 22,
       "targets": [
-        {"expr": "node_hwmon_temp_celsius{instance=~\"spark-2.*\",chip=\"thermal_thermal_zone0\",sensor=\"temp1\"}", "legendFormat": "spark-2", "refId": "A"},
-        {"expr": "node_hwmon_temp_celsius{instance=~\"spark-3.*\",chip=\"thermal_thermal_zone0\",sensor=\"temp1\"}", "legendFormat": "spark-3", "refId": "B"}
+        {
+          "expr": "node_hwmon_temp_celsius{instance=~\"spark-2.*\",chip=\"thermal_thermal_zone0\",sensor=\"temp1\"}",
+          "legendFormat": "spark-2",
+          "refId": "A"
+        },
+        {
+          "expr": "node_hwmon_temp_celsius{instance=~\"spark-3.*\",chip=\"thermal_thermal_zone0\",sensor=\"temp1\"}",
+          "legendFormat": "spark-3",
+          "refId": "B"
+        }
       ],
       "title": "SoC Temperature History",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 15,
+            "lineWidth": 1,
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "binBps"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "id": 21,
+      "targets": [
+        {
+          "expr": "sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance=~\"spark-2.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))",
+          "legendFormat": "spark-2 TX",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(node_infiniband_port_data_received_bytes_total{instance=~\"spark-2.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))",
+          "legendFormat": "spark-2 RX",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance=~\"spark-3.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))",
+          "legendFormat": "spark-3 TX",
+          "refId": "C"
+        },
+        {
+          "expr": "sum(rate(node_infiniband_port_data_received_bytes_total{instance=~\"spark-3.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))",
+          "legendFormat": "spark-3 RX",
+          "refId": "D"
+        }
+      ],
+      "title": "RDMA Throughput (dual-rail aggregate)",
       "type": "timeseries"
     },
     {
@@ -955,38 +1056,796 @@
       },
       "fieldConfig": {
         "defaults": {
-          "custom": {"lineWidth": 1, "fillOpacity": 15, "spanNulls": true},
           "min": 0,
-          "unit": "binBps"
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 64
+      },
+      "id": 25,
+      "targets": [
+        {
+          "expr": "rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s]) / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])",
+          "legendFormat": "Avg",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[30s])) by (le))",
+          "legendFormat": "p50",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[30s])) by (le))",
+          "legendFormat": "p95",
+          "refId": "C"
+        }
+      ],
+      "title": "Batch Size (tokens/step)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "unit": "ms"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Steps/sec"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 64
+      },
+      "id": 26,
+      "targets": [
+        {
+          "expr": "1000 / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])",
+          "legendFormat": "ms/step",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])",
+          "legendFormat": "Steps/sec",
+          "refId": "B"
+        }
+      ],
+      "title": "Time per Step & Step Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 72
+      },
+      "id": 27,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "vllm:prompt_tokens_total{job=\"vllm\"} or llamacpp:prompt_tokens_total",
+          "legendFormat": "Total",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(vllm:prompt_tokens_total{job=\"vllm\"}[24h]) or increase(llamacpp:prompt_tokens_total[24h])",
+          "instant": true,
+          "legendFormat": "24h",
+          "refId": "B"
+        }
+      ],
+      "title": "Encode Tokens",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 72
+      },
+      "id": 24,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "vllm:prompt_tokens_cached_total{job=\"vllm\"}",
+          "legendFormat": "Total",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(vllm:prompt_tokens_cached_total{job=\"vllm\"}[24h])",
+          "instant": true,
+          "legendFormat": "24h",
+          "refId": "B"
+        }
+      ],
+      "title": "Cached Encode",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "id": 23,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "vllm:generation_tokens_total{job=\"vllm\"} or llamacpp:tokens_predicted_total",
+          "legendFormat": "Total",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(vllm:generation_tokens_total{job=\"vllm\"}[24h]) or increase(llamacpp:tokens_predicted_total[24h])",
+          "instant": true,
+          "legendFormat": "24h",
+          "refId": "B"
+        }
+      ],
+      "title": "Decode Tokens",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "scaleDistribution": {
+              "log": 2,
+              "type": "log"
+            }
+          }
         }
       },
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 48
+        "y": 76
       },
-      "id": 21,
+      "id": 28,
+      "options": {
+        "calculate": false,
+        "cellGap": 1,
+        "color": {
+          "exponent": 0.5,
+          "mode": "scheme",
+          "scheme": "Oranges",
+          "steps": 64
+        },
+        "filterValues": {
+          "le": 1e-09
+        },
+        "legend": {
+          "show": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": true
+        },
+        "yAxis": {
+          "axisLabel": "tokens/step",
+          "unit": "short"
+        }
+      },
       "targets": [
-        {"expr": "sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance=~\"spark-2.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))", "legendFormat": "spark-2 TX", "refId": "A"},
-        {"expr": "sum(rate(node_infiniband_port_data_received_bytes_total{instance=~\"spark-2.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))", "legendFormat": "spark-2 RX", "refId": "B"},
-        {"expr": "sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance=~\"spark-3.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))", "legendFormat": "spark-3 TX", "refId": "C"},
-        {"expr": "sum(rate(node_infiniband_port_data_received_bytes_total{instance=~\"spark-3.*\",device=~\"rocep1s0f1|roceP2p1s0f1\"}[1m]))", "legendFormat": "spark-3 RX", "refId": "D"}
+        {
+          "expr": "sum(increase(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[$__rate_interval])) by (le)",
+          "format": "heatmap",
+          "legendFormat": "{{le}}",
+          "refId": "A"
+        }
       ],
-      "title": "RDMA Throughput (dual-rail aggregate)",
+      "title": "Batch Size Distribution (steps/bucket)",
+      "type": "heatmap"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "pointSize": {
+              "fixed": 4
+            },
+            "show": "points"
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 84
+      },
+      "id": 29,
+      "options": {
+        "seriesMapping": "auto",
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s]) / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])",
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s])",
+          "legendFormat": "",
+          "refId": "B"
+        }
+      ],
+      "title": "Throughput vs Batch Size",
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "Time",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value": "Batch Size",
+              "Value 1": "Tokens/sec"
+            }
+          }
+        }
+      ],
+      "type": "xychart"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "max": 100,
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cached tok/s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "max"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 84
+      },
+      "id": 30,
+      "targets": [
+        {
+          "expr": "100 * rate(vllm:prompt_tokens_cached_total{job=\"vllm\"}[1m]) / clamp_min(rate(vllm:prompt_tokens_total{job=\"vllm\"}[1m]), 1)",
+          "legendFormat": "Hit Rate %",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(vllm:prompt_tokens_cached_total{job=\"vllm\"}[1m])",
+          "legendFormat": "Cached tok/s",
+          "refId": "B"
+        }
+      ],
+      "title": "Prefix Cache Hit Rate",
       "type": "timeseries"
     },
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"min":0,"unit":"short"}},"gridPos":{"h":8,"w":12,"x":0,"y":64},"id":25,"targets":[{"expr":"rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s]) / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])","legendFormat":"Avg","refId":"A"},{"expr":"histogram_quantile(0.50, sum(rate(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[30s])) by (le))","legendFormat":"p50","refId":"B"},{"expr":"histogram_quantile(0.95, sum(rate(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[30s])) by (le))","legendFormat":"p95","refId":"C"}],"title":"Batch Size (tokens/step)","type":"timeseries"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"min":0,"unit":"ms"},"overrides":[{"matcher":{"id":"byName","options":"Steps/sec"},"properties":[{"id":"unit","value":"short"},{"id":"custom.axisPlacement","value":"right"}]}]},"gridPos":{"h":8,"w":12,"x":12,"y":64},"id":26,"targets":[{"expr":"1000 / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])","legendFormat":"ms/step","refId":"A"},{"expr":"rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])","legendFormat":"Steps/sec","refId":"B"}],"title":"Time per Step & Step Rate","type":"timeseries"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"unit":"short"}},"gridPos":{"h":4,"w":6,"x":0,"y":72},"id":22,"options":{"colorMode":"value","graphMode":"area","reduceOptions":{"calcs":["lastNotNull"]}},"targets":[{"expr":"vllm:prompt_tokens_total{job=\"vllm\"} or llamacpp:prompt_tokens_total","legendFormat":"Total","refId":"A"},{"expr":"increase(vllm:prompt_tokens_total{job=\"vllm\"}[24h]) or increase(llamacpp:prompt_tokens_total[24h])","instant":true,"legendFormat":"24h","refId":"B"}],"title":"Encode Tokens","type":"stat"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"unit":"short"}},"gridPos":{"h":4,"w":6,"x":6,"y":72},"id":24,"options":{"colorMode":"value","graphMode":"area","reduceOptions":{"calcs":["lastNotNull"]}},"targets":[{"expr":"vllm:prompt_tokens_cached_total{job=\"vllm\"}","legendFormat":"Total","refId":"A"},{"expr":"increase(vllm:prompt_tokens_cached_total{job=\"vllm\"}[24h])","instant":true,"legendFormat":"24h","refId":"B"}],"title":"Cached Encode","type":"stat"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"unit":"short"}},"gridPos":{"h":4,"w":12,"x":12,"y":72},"id":23,"options":{"colorMode":"value","graphMode":"area","reduceOptions":{"calcs":["lastNotNull"]}},"targets":[{"expr":"vllm:generation_tokens_total{job=\"vllm\"} or llamacpp:tokens_predicted_total","legendFormat":"Total","refId":"A"},{"expr":"increase(vllm:generation_tokens_total{job=\"vllm\"}[24h]) or increase(llamacpp:tokens_predicted_total[24h])","instant":true,"legendFormat":"24h","refId":"B"}],"title":"Decode Tokens","type":"stat"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"custom":{"scaleDistribution":{"log":2,"type":"log"}}}},"gridPos":{"h":8,"w":24,"x":0,"y":76},"id":28,"options":{"calculate":false,"cellGap":1,"color":{"exponent":0.5,"mode":"scheme","scheme":"Oranges","steps":64},"filterValues":{"le":1e-9},"legend":{"show":true},"tooltip":{"mode":"single","yHistogram":true},"yAxis":{"axisLabel":"tokens/step","unit":"short"}},"targets":[{"expr":"sum(increase(vllm:iteration_tokens_total_bucket{job=\"vllm\"}[$__rate_interval])) by (le)","format":"heatmap","legendFormat":"{{le}}","refId":"A"}],"title":"Batch Size Distribution (steps/bucket)","type":"heatmap"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"custom":{"pointSize":{"fixed":4},"show":"points"},"unit":"short"}},"gridPos":{"h":8,"w":12,"x":0,"y":84},"id":29,"options":{"seriesMapping":"auto","tooltip":{"mode":"single"}},"transformations":[{"id":"joinByField","options":{"byField":"Time","mode":"outer"}},{"id":"organize","options":{"renameByName":{"Value":"Batch Size","Value 1":"Tokens/sec"}}}],"targets":[{"expr":"rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s]) / rate(vllm:iteration_tokens_total_count{job=\"vllm\"}[30s])","legendFormat":"","refId":"A"},{"expr":"rate(vllm:iteration_tokens_total_sum{job=\"vllm\"}[30s])","legendFormat":"","refId":"B"}],"title":"Throughput vs Batch Size","type":"xychart"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"min":0,"max":100,"unit":"percent"},"overrides":[{"matcher":{"id":"byName","options":"Cached tok/s"},"properties":[{"id":"unit","value":"short"},{"id":"max"},{"id":"custom.axisPlacement","value":"right"},{"id":"color","value":{"fixedColor":"blue","mode":"fixed"}}]}]},"gridPos":{"h":8,"w":12,"x":12,"y":84},"id":30,"targets":[{"expr":"100 * rate(vllm:prompt_tokens_cached_total{job=\"vllm\"}[1m]) / clamp_min(rate(vllm:prompt_tokens_total{job=\"vllm\"}[1m]), 1)","legendFormat":"Hit Rate %","refId":"A"},{"expr":"rate(vllm:prompt_tokens_cached_total{job=\"vllm\"}[1m])","legendFormat":"Cached tok/s","refId":"B"}],"title":"Prefix Cache Hit Rate","type":"timeseries"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"min":0,"max":100,"unit":"percent"},"overrides":[{"matcher":{"id":"byName","options":"Miss/s"},"properties":[{"id":"unit","value":"short"},{"id":"max"},{"id":"custom.axisPlacement","value":"right"}]}]},"gridPos":{"h":8,"w":12,"x":0,"y":92},"id":31,"targets":[{"expr":"100*rate(vllm:mm_cache_hits_total{job=\"vllm\"}[1m])/clamp_min(rate(vllm:mm_cache_queries_total{job=\"vllm\"}[1m]),1e-3)","legendFormat":"Hit %","refId":"A"},{"expr":"rate(vllm:mm_cache_queries_total{job=\"vllm\"}[1m])-rate(vllm:mm_cache_hits_total{job=\"vllm\"}[1m])","legendFormat":"Miss/s","refId":"B"}],"title":"Image Encoder Cache","type":"timeseries"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"unit":"short"}},"gridPos":{"h":8,"w":12,"x":12,"y":92},"id":32,"options":{"colorMode":"value","graphMode":"area","reduceOptions":{"calcs":["lastNotNull"]}},"targets":[{"expr":"vllm:mm_cache_queries_total{job=\"vllm\"}","legendFormat":"Queries","refId":"A"},{"expr":"vllm:mm_cache_hits_total{job=\"vllm\"}","legendFormat":"Hits","refId":"B"},{"expr":"vllm:mm_cache_queries_total{job=\"vllm\"}-vllm:mm_cache_hits_total{job=\"vllm\"}","legendFormat":"Encodes","refId":"C"}],"title":"Image Encoder Totals","type":"stat"},
-    {"datasource":{"type":"prometheus","uid":"cfagbva82okjkf"},"fieldConfig":{"defaults":{"custom":{"pointSize":{"fixed":4},"show":"points"}}},"gridPos":{"h":8,"w":12,"x":0,"y":100},"id":34,"options":{"seriesMapping":"auto","tooltip":{"mode":"single"}},"transformations":[{"id":"joinByField","options":{"byField":"Time","mode":"outer"}}],"targets":[{"expr":"rate(vllm:request_prompt_tokens_sum{job=\"vllm\"}[30s])/rate(vllm:request_prompt_tokens_count{job=\"vllm\"}[30s])","refId":"A"},{"expr":"rate(vllm:request_prefill_time_seconds_sum{job=\"vllm\"}[30s])/rate(vllm:request_prefill_time_seconds_count{job=\"vllm\"}[30s])","refId":"B"}],"title":"Prompt Size vs Prefill Time","type":"xychart"}
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "max": 100,
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Miss/s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "max"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 92
+      },
+      "id": 31,
+      "targets": [
+        {
+          "expr": "100*rate(vllm:mm_cache_hits_total{job=\"vllm\"}[1m])/clamp_min(rate(vllm:mm_cache_queries_total{job=\"vllm\"}[1m]),1e-3)",
+          "legendFormat": "Hit %",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(vllm:mm_cache_queries_total{job=\"vllm\"}[1m])-rate(vllm:mm_cache_hits_total{job=\"vllm\"}[1m])",
+          "legendFormat": "Miss/s",
+          "refId": "B"
+        }
+      ],
+      "title": "Image Encoder Cache",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 92
+      },
+      "id": 32,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "vllm:mm_cache_queries_total{job=\"vllm\"}",
+          "legendFormat": "Queries",
+          "refId": "A"
+        },
+        {
+          "expr": "vllm:mm_cache_hits_total{job=\"vllm\"}",
+          "legendFormat": "Hits",
+          "refId": "B"
+        },
+        {
+          "expr": "vllm:mm_cache_queries_total{job=\"vllm\"}-vllm:mm_cache_hits_total{job=\"vllm\"}",
+          "legendFormat": "Encodes",
+          "refId": "C"
+        }
+      ],
+      "title": "Image Encoder Totals",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "pointSize": {
+              "fixed": 4
+            },
+            "show": "points"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 100
+      },
+      "id": 34,
+      "options": {
+        "seriesMapping": "auto",
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(vllm:request_prompt_tokens_sum{job=\"vllm\"}[30s])/rate(vllm:request_prompt_tokens_count{job=\"vllm\"}[30s])",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(vllm:request_prefill_time_seconds_sum{job=\"vllm\"}[30s])/rate(vllm:request_prefill_time_seconds_count{job=\"vllm\"}[30s])",
+          "refId": "B"
+        }
+      ],
+      "title": "Prompt Size vs Prefill Time",
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "Time",
+            "mode": "outer"
+          }
+        }
+      ],
+      "type": "xychart"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "unit": "celsius"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*throttle %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 100
+      },
+      "id": 35,
+      "targets": [
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-2.*\",zone=\"0\"}",
+          "legendFormat": "spark-2 SoC",
+          "refId": "A"
+        },
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-2.*\",zone=\"5\"}",
+          "legendFormat": "spark-2 GPU zone",
+          "refId": "B"
+        },
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-2.*\",zone=\"6\"}",
+          "legendFormat": "spark-2 Uncore",
+          "refId": "C"
+        },
+        {
+          "expr": "node_gpu_temperature_celsius{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 GPU temp",
+          "refId": "D"
+        },
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-3.*\",zone=\"0\"}",
+          "legendFormat": "spark-3 SoC",
+          "refId": "E"
+        },
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-3.*\",zone=\"5\"}",
+          "legendFormat": "spark-3 GPU zone",
+          "refId": "F"
+        },
+        {
+          "expr": "node_soc_thermal_celsius{instance=~\"spark-3.*\",zone=\"6\"}",
+          "legendFormat": "spark-3 Uncore",
+          "refId": "G"
+        },
+        {
+          "expr": "node_gpu_temperature_celsius{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 GPU temp",
+          "refId": "H"
+        },
+        {
+          "expr": "100 * rate(node_gpu_throttle_sw_thermal_us{instance=~\"spark-2.*\"}[5m]) / 1e6",
+          "legendFormat": "spark-2 SW thermal throttle %",
+          "refId": "I"
+        },
+        {
+          "expr": "100 * rate(node_gpu_throttle_sw_thermal_us{instance=~\"spark-3.*\"}[5m]) / 1e6",
+          "legendFormat": "spark-3 SW thermal throttle %",
+          "refId": "J"
+        },
+        {
+          "expr": "100 * rate(node_gpu_throttle_hw_thermal_us{instance=~\"spark-2.*\"}[5m]) / 1e6",
+          "legendFormat": "spark-2 HW thermal throttle %",
+          "refId": "K"
+        },
+        {
+          "expr": "100 * rate(node_gpu_throttle_hw_thermal_us{instance=~\"spark-3.*\"}[5m]) / 1e6",
+          "legendFormat": "spark-3 HW thermal throttle %",
+          "refId": "L"
+        }
+      ],
+      "title": "Thermals & Thermal Throttle",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "max": 100,
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*Power W"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "watt"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*Clock MHz"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "MHz"
+              },
+              {
+                "id": "max"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 108
+      },
+      "id": 36,
+      "targets": [
+        {
+          "expr": "node_gpu_power_watts{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 Power W",
+          "refId": "A"
+        },
+        {
+          "expr": "node_gpu_power_watts{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 Power W",
+          "refId": "B"
+        },
+        {
+          "expr": "node_gpu_clock_mhz{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 Clock MHz",
+          "refId": "C"
+        },
+        {
+          "expr": "node_gpu_clock_mhz{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 Clock MHz",
+          "refId": "D"
+        },
+        {
+          "expr": "node_gpu_clock_max_mhz{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 Max Clock MHz",
+          "refId": "E"
+        },
+        {
+          "expr": "node_gpu_clock_max_mhz{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 Max Clock MHz",
+          "refId": "F"
+        }
+      ],
+      "title": "GPU Power & Clocks",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "max": 100,
+          "min": 0,
+          "unit": "percent"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 108
+      },
+      "id": 37,
+      "targets": [
+        {
+          "expr": "100 * node_gpu_throttle_sw_power_active{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 SW power cap active %",
+          "refId": "G"
+        },
+        {
+          "expr": "100 * node_gpu_throttle_sw_power_active{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 SW power cap active %",
+          "refId": "H"
+        },
+        {
+          "expr": "100 * node_gpu_throttle_sw_thermal_active{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 SW thermal active %",
+          "refId": "I"
+        },
+        {
+          "expr": "100 * node_gpu_throttle_sw_thermal_active{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 SW thermal active %",
+          "refId": "J"
+        },
+        {
+          "expr": "100 * node_gpu_throttle_hw_thermal_active{instance=~\"spark-2.*\"}",
+          "legendFormat": "spark-2 HW thermal active %",
+          "refId": "K"
+        },
+        {
+          "expr": "100 * node_gpu_throttle_hw_thermal_active{instance=~\"spark-3.*\"}",
+          "legendFormat": "spark-3 HW thermal active %",
+          "refId": "L"
+        }
+      ],
+      "title": "GPU Limit Reasons",
+      "type": "timeseries"
+    }
   ],
   "refresh": "5s",
   "schemaVersion": 39,
@@ -1012,5 +1871,5 @@
   "timezone": "browser",
   "title": "Inference Server (spark-2/spark-3)",
   "uid": "vllm-spark",
-  "version": 16
+  "version": 46
 }

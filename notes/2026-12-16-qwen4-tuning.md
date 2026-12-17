@@ -135,7 +135,7 @@ Rest of program 2 (Dec 16 22:17Z - Dec 17 04:14Z; the GPU-quiet gate held it 2.5
 In the c64 replays KV use at 64 running: 79 % (k1) vs 97-99.8 % (k2), then preemptions and a queue. `--use-replayssm`
 makes the speculative state blocks 0 (and skips the per-step full-state store): program 3 tests it.
 
-### Program 3: `tune3-blocks.sh`, Dec 17 (blocks 07:2xZ - 14:11Z, held for hours by idea-rank input and a busy GPU)
+### Program 3: `tune3-blocks.sh`, Dec 17 (blocks 05:06Z - 14:11Z: k3 ref 05:06, k4 07:58, k5 08:47, k6 + ReplaySSM 13:46-14:11; held for hours by idea-rank input and a busy GPU)
 
 Single stream, draft lm_head nvfp4 (same probe as program 2):
 

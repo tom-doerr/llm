@@ -23,7 +23,8 @@ docker run -d --name "$CONTAINER" \
   --host 0.0.0.0 \
   --port 8000 \
   --gpu-memory-utilization 0.1 \
-  --enforce-eager
+  --enforce-eager \
+  --enable-prefix-caching
 
 echo "API: http://localhost:8000/v1"
 echo "Logs: docker logs -f $CONTAINER"

@@ -822,7 +822,7 @@
       "type": "timeseries",
       "gridPos": {
         "h": 7,
-        "w": 12,
+        "w": 6,
         "x": 0,
         "y": 46
       },
@@ -838,7 +838,8 @@
             "lineWidth": 1,
             "showPoints": "never",
             "spanNulls": true
-          }
+          },
+          "min": 0
         },
         "overrides": []
       },
@@ -855,23 +856,23 @@
       "targets": [
         {
           "expr": "nas_smart_temperature_celsius",
-          "legendFormat": "SMART {{disk}}",
+          "legendFormat": "{{disk}}",
           "refId": "A"
         },
         {
-          "expr": "node_hwmon_temp_celsius{job=\"node-nas\"}",
-          "legendFormat": "hwmon {{chip}} {{sensor}}",
+          "expr": "node_hwmon_temp_celsius{job=\"node-nas\",chip=~\"target.*|.*nvme.*\"}",
+          "legendFormat": "hw {{chip}}",
           "refId": "B"
         }
       ]
     },
     {
       "id": 18,
-      "title": "NVMe wear / spare",
+      "title": "NVMe wear (% rated life used)",
       "type": "timeseries",
       "gridPos": {
         "h": 7,
-        "w": 12,
+        "w": 6,
         "x": 12,
         "y": 46
       },
@@ -886,10 +887,26 @@
             "fillOpacity": 12,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
           },
           "min": 0,
-          "max": 100
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -906,13 +923,8 @@
       "targets": [
         {
           "expr": "nas_smart_nvme_percentage_used_pct",
-          "legendFormat": "used {{disk}}",
+          "legendFormat": "{{disk}}",
           "refId": "A"
-        },
-        {
-          "expr": "nas_smart_nvme_available_spare_pct",
-          "legendFormat": "spare {{disk}}",
-          "refId": "B"
         }
       ]
     },
@@ -1354,6 +1366,460 @@
           "expr": "nas_bcachefs_option_bytes",
           "legendFormat": "{{option}}",
           "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "title": "NVMe available spare (%)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 18,
+        "y": 46
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "nas_smart_nvme_available_spare_pct",
+          "legendFormat": "{{disk}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "title": "System temperatures (CPU/board/RAM)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 46
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "node_hwmon_temp_celsius{job=\"node-nas\",chip!~\"target.*|.*nvme.*\"}",
+          "legendFormat": "{{chip}} {{sensor}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "title": "NAS CPU utilization",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 0,
+        "y": 87
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "100-avg(rate(node_cpu_seconds_total{host=\"nas\",mode=\"idle\"}[1m]))*100",
+          "legendFormat": "busy",
+          "refId": "A"
+        },
+        {
+          "expr": "avg(rate(node_cpu_seconds_total{host=\"nas\",mode=\"iowait\"}[1m]))*100",
+          "legendFormat": "iowait",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "title": "NAS memory",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 87
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "node_memory_MemTotal_bytes{host=\"nas\"}-node_memory_MemAvailable_bytes{host=\"nas\"}",
+          "legendFormat": "used",
+          "refId": "A"
+        },
+        {
+          "expr": "node_memory_MemAvailable_bytes{host=\"nas\"}",
+          "legendFormat": "available",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "title": "NAS swap & zswap",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 87
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "node_memory_SwapTotal_bytes{host=\"nas\"}-node_memory_SwapFree_bytes{host=\"nas\"}",
+          "legendFormat": "swap used (logical)",
+          "refId": "A"
+        },
+        {
+          "expr": "nas_zswap_stored_bytes{host=\"nas\"}",
+          "legendFormat": "in zswap (compressed in RAM)",
+          "refId": "B"
+        },
+        {
+          "expr": "nas_zswap_pool_bytes{host=\"nas\"}",
+          "legendFormat": "zswap pool RAM cost",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "title": "NAS swap IO",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 18,
+        "y": 87
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(node_vmstat_pswpin{host=\"nas\"}[1m])*4096",
+          "legendFormat": "swap-in",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(node_vmstat_pswpout{host=\"nas\"}[1m])*4096",
+          "legendFormat": "swap-out",
+          "refId": "B"
+        },
+        {
+          "expr": "rate(nas_zswap_written_back_pages{host=\"nas\"}[1m])*4096",
+          "legendFormat": "zswap writeback to disk",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "title": "zswap compression ratio",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 0,
+        "y": 94
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "nas_zswap_compression_ratio{host=\"nas\"}",
+          "legendFormat": "ratio",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "title": "NAS fans (RPM)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 94
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "node_hwmon_fan_rpm{host=\"nas\"}",
+          "legendFormat": "{{sensor}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "title": "NAS fan PWM duty",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 94
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cfagbva82okjkf"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "node_hwmon_pwm{host=\"nas\"}/255*100",
+          "legendFormat": "{{sensor}}",
+          "refId": "A"
         }
       ]
     }
