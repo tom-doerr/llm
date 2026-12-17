@@ -851,6 +851,19 @@ enable_thinking nor reasoning_effort (opencode does) runs at exactly **high**, e
 system line; conflict pairs ((False, low/high/xhigh), (True, off)) raise "conflict thinking settings" = the
 Dec 15 400s. Pipe-probe at prod sampling (temp 1.0): reasoning_tokens default 93/253 vs low 49, high 86,
 xhigh 223 — spread is sampling noise, the mapping is exact.
+**Online effort-level performance (researched Dec 17 2026):** AA Intelligence Index (Alibaba Cloud API):
+xhigh 25 / high 23 / low 23 / off 14; time per task 31.8/23.6/28.6/13.5 min; first answer token
+53.2/45.1/24.7/2.6 s; output tokens per task 205k/153k/183k/75.7k. **low is a trap for agentic work:**
+same index as high but MORE tokens/task and slower wall time (Qwen's card warns retries/failures eat
+the savings; only first-token latency improves). Kaitchup Dec 17 2026 (BF16, 2x RTX PRO 6000, vLLM+MTP):
+high matches xhigh on non-agentic (LiveCodeBench v6, SciCode, AIME 24-26, GPQA, MMLU-Pro) for ~same
+tokens; xhigh only pulls ahead on agentic tasks (more completed); off could not finish an agentic run
+(looping) and is far worse everywhere. Unsloth field report Dec 4 (GGUF Q4_K on RTX 4090, 20 traps,
+temp 0): low 95 % pass / 346 tok per pass vs high = xhigh 100 % / ~580-592. RadixArk NVFP4 card
+validated AT effort=high (GSM8K 98.5 vs BF16 99.0, AIME 2025 88.33 = BF16, TB 2.1 66.57 avg@4) —
+prod's default (high) is the vendor-validated point; xhigh only an opt-in for the hardest agentic work.
+Effort select per request: top-level `reasoning_effort` or `chat_template_kwargs.reasoning_effort`
+(vLLM/SGLang both accept).
 
 **REPLACED Dec 15 2026 19:03 by Qwen4 NVFP4 (`deploy-qwen4.sh`, block "Qwen4 rollout" above); this section is
 history.** **Status until then: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
