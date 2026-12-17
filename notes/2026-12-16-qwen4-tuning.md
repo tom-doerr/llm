@@ -156,6 +156,27 @@ Single stream, draft lm_head nvfp4 (same probe as program 2):
 - Replay c64 k1 + lm_head nvfp4 (reference, 13:48Z): 210 tok/s, prompt 1988, 464 req/h, 27 preemptions, hit 8.0 %,
   TTFT p50 4.1 / p90 45 s (program 2's run: 216 / 1870 / 452 / 25 / 8.2 % / 6.0 / 59 s: reproducible).
 
+### Program 4: the DFlash2 port, Dec 17 (single stream 14:12-14:29Z; replays from 14:29Z)
+
+Patch `qwen4-bench/patches/dflash2/` (bind-mounted by arm.sh `PATCH_DIR`): taps the attention input of layers
+20/24/28/32/36 (drafter `target_layer_ids` + 1; the HC-mixed, normed single-stream state, as SGLang does), makes
+Qwen4ExpModel an EagleModelMixin, allows `dflash`, grows the QSA ring to divide the block. It runs first try.
+Block verification (`rejection_sample_method: block`), drafter lm_head BF16 (the image's quantization option is
+MTP/EAGLE-only; an optional patch exists in the port notes).
+
+| config | prose T0 | prose Tdef | code T0 | code Tdef | json T0 | json Tdef |
+|---|---|---|---|---|---|---|
+| DFlash2 K=3 | 53.1 (2.26) | 51.1 (2.18) | 67.1 (2.86) | 65.2 (2.73) | 81.9 (3.38) | 82.0 (3.40) |
+| DFlash2 K=7 | 53.2 (2.53) | 50.0 (2.41) | 78.6 (3.76) | 69.5 (3.35) | 113.8 (5.46) | 105.0 (5.06) |
+| DFlash2 K=7, draft KV bf16 | 51.4 (2.50) | 48.9 (2.37) | 81.8 (3.93) | 70.2 (3.41) | 110.6 (5.39) | 108.8 (5.34) |
+| (MTP k4 + lm_head nvfp4, program 3) | 55.2 (2.55) | 55.5 (2.53) | 80.9 (3.66) | 79.5 (3.51) | 96.4 (4.31) | 97.3 (4.29) |
+
+- DFlash2 K=7 ~= MTP k4 + lm_head nvfp4: better on json (+10-15 %), equal on code, slightly worse on prose.
+  Position-1 acceptance is lower than MTP's (prose 0.70 vs 0.74), later positions decay more slowly (json pos 7: 0.44).
+- The published "175-196 tok/s" was a lossy engine (3-bit experts, expert dropping); patched vLLM + DFlash2 was
+  reported at 106-120 tok/s on code/agent turns: our json numbers match that.
+- bf16 draft KV: no change. Left: the drafter's lm_head in NVFP4 (one BF16 head read per draft pass, ~1 GB).
+
 Production windows, all (`prod_window_stats.py`, 15 min warm-up dropped; the load changes a lot between windows:
 running 34-74, prefix hit 0.12-0.68):
 
