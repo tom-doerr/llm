@@ -135,6 +135,27 @@ Rest of program 2 (Dec 16 22:17Z - Dec 17 04:14Z; the GPU-quiet gate held it 2.5
 In the c64 replays KV use at 64 running: 79 % (k1) vs 97-99.8 % (k2), then preemptions and a queue. `--use-replayssm`
 makes the speculative state blocks 0 (and skips the per-step full-state store): program 3 tests it.
 
+### Program 3: `tune3-blocks.sh`, Dec 17 (blocks 07:2xZ - 14:11Z, held for hours by idea-rank input and a busy GPU)
+
+Single stream, draft lm_head nvfp4 (same probe as program 2):
+
+| config | prose T0 | prose Tdef | code T0 | code Tdef | json T0 | json Tdef |
+|---|---|---|---|---|---|---|
+| k3 (reference, same session) | 44.2 (2.42) | 55.5 (2.34) | 71.8 (3.29) | 53.7 (3.09) | 57.9 (3.59) | 59.1 (3.60) |
+| **k4** | 55.2 (2.55) | 55.5 (2.53) | **80.9** (3.66) | **79.5** (3.51) | **96.4** (4.31) | **97.3** (4.29) |
+| k5, k6 | died at startup: "QSA ring capacity 12 must divide the attention block size 2176" | | | | | |
+| k3 + `--use-replayssm` | died at startup: "GDN ReplaySSM does not support speculative decoding yet" | | | | | |
+
+- k4 + lm_head nvfp4 is the best single stream so far (~2x production's MTP1 on code/json). Position-4 acceptance:
+  prose 0.10, code 0.45, json 0.73. The k3 reference this time ran lower than in program 2 (44-72 vs 52-81):
+  shared-GPU noise; program 5 repeats k4 next to k5/k6.
+- k >= 5: the QSA indexer's ring (4 + k rounded up to 4 = 12) must divide the attention block, which k >= 2 grows to
+  2176 tokens. The DFlash2 patch's `qsa_indexer.py` grows the ring to the next divisor (16); program 5 reruns k5/k6
+  with it.
+- ReplaySSM is out while we use MTP (GDN has no speculative path for it), so the replay blocks with it failed too.
+- Replay c64 k1 + lm_head nvfp4 (reference, 13:48Z): 210 tok/s, prompt 1988, 464 req/h, 27 preemptions, hit 8.0 %,
+  TTFT p50 4.1 / p90 45 s (program 2's run: 216 / 1870 / 452 / 25 / 8.2 % / 6.0 / 59 s: reproducible).
+
 Production windows, all (`prod_window_stats.py`, 15 min warm-up dropped; the load changes a lot between windows:
 running 34-74, prefix hit 0.12-0.68):
 
