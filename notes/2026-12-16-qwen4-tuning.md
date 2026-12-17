@@ -107,6 +107,43 @@ Replay c64 (15 min of the production-like replay at 64 concurrent requests; one 
   preemptions): drafts reserve KV slots for every request in flight. Not for the batch load.
 - MMLU-Pro (400 questions, thinking off) on k1: 0.810 (324/400); the reference for the bf16-SSM-state block.
 
+Rest of program 2 (Dec 16 22:17Z - Dec 17 04:14Z; the GPU-quiet gate held it 2.5 h while spark-3 was busy):
+
+| config (UTC start) | output tok/s | prompt tok/s | req/h | preempt | prefix hit | accept | TTFT p50 / p90 s |
+|---|---|---|---|---|---|---|---|
+| DFlash2 (22:17) | died at startup (image refuses it) | | | | | | |
+| k schedule 1-4:3, 5-16:2, 17+:1 + lm_head nvfp4 (02:03) | 229 | 1705 | 468 | 27 | 1.7 % | 0.54 | 198 / 218 |
+| k1 + prefix-match-unit 64 + shared-prefix checkpoints (02:37) | 234 | 1959 | 504 | 30 | 7.9 % | 0.55 | 9.7 / 57 |
+| **k1 + `--mamba-ssm-cache-dtype bfloat16` (03:17)** | 227 | 1907 | 464 | **0** | **29.5 %** | 0.56 | **2.3 / 5.5** |
+| k1 repeat (03:52) | 247 | 1782 | 480 | 36 | 7.0 % | 0.55 | 5.4 / 68 |
+
+- Block-to-block drift: k1 205 vs 247 tok/s (17:43Z vs 03:52Z). Output differences under ~20 % are noise here; the
+  preemption, hit-rate and TTFT differences are structural.
+- **bf16 SSM state halves the Mamba page (2 MiB fp32 -> 1 MiB), so the hybrid block shrinks from 2112 to ~1056
+  tokens: twice the blocks, finer prefix matches (hit 7-8 % -> 29.5 %), no preemptions, TTFT p90 68 s -> 5.5 s.**
+  MMLU-Pro 0.805 (322/400) vs 0.810 (324/400) for fp32: equal within noise (+-2 %). MMLU-Pro prompts are short;
+  the SSM state's precision matters most over long contexts, so a long-context check (production-length prompts,
+  greedy output agreement fp32 vs bf16, plus long-range recall) comes before production.
+- The k schedule starts every request at k=3 when the batch is small (replay ramp-up) and the SSM state blocks are
+  sized for the largest k: TTFT 198 s. Not for the batch load.
+- prefix-match-unit 64 + shared checkpoints: no gain at this load.
+
+**MTP2 KV cost, confirmed in code (Dec 17):** with prefix caching every request holds `2 + num_speculative_tokens`
+(+ prefill checkpoints) SSM state blocks per Mamba group (`vllm/v1/core/single_type_kv_cache_manager.py`
+`MambaManager.max_allocated_blocks_per_request`; `get_mamba_num_speculative_blocks` in
+`model_executor/layers/mamba/abstract.py` = `num_speculative_tokens`), and k=2 also grows the block 2112 -> 2176 tokens.
+In the c64 replays KV use at 64 running: 79 % (k1) vs 97-99.8 % (k2), then preemptions and a queue. `--use-replayssm`
+makes the speculative state blocks 0 (and skips the per-step full-state store): program 3 tests it.
+
+Production windows, all (`prod_window_stats.py`, 15 min warm-up dropped; the load changes a lot between windows:
+running 34-74, prefix hit 0.12-0.68):
+
+| window (UTC) | gen tok/s | req/h | running | ITL mean ms | TTFT p50 s | accept | tok/step | hit |
+|---|---|---|---|---|---|---|---|---|
+| W6 baseline (repeat) Dec 16 20:42-21:28 | 291 | 581 | 54 | 280 | 1.9 | 0.52 | 1.52 | 0.54 |
+| W7 MTP2 + lm_head nvfp4 (repeat) 21:45-22:30 | 297 | 709 | 44 | 257 | 1.2 | 0.37 | 1.73 | 0.57 |
+| default MTP1 + lm_head nvfp4, Dec 16 22:49 - Dec 17 04:11 | 405 | 839 | 74 | 280 | 1.1 | 0.53 | 1.53 | 0.68 |
+
 **Decision (Dec 16 ~20:40Z): `deploy-qwen4.sh` default = MTP1 + draft lm_head nvfp4** (lossless; also what any
 watchdog redeploy now starts). W6 (baseline) was deployed before this change.
 
@@ -124,7 +161,9 @@ See `qwen4-bench/prod-deploys.jsonl`. Summary:
 | 18:23 | ~19:23 | W4: MTP2 + draft lm_head nvfp4 | |
 | 19:25 | 20:25 | W5: W1 repeat | |
 | 20:28 | ~21:28 | W6: W2 repeat (baseline) | |
-| ~21:28 | ~22:28 | W7: W4 repeat, then the default (from now MTP1 + lm_head nvfp4) | |
+| 21:28 | 22:30 | W7: W4 repeat | |
+| 22:34 | Dec 17 04:11 | default MTP1 + draft lm_head nvfp4 | end of the test windows |
+| Dec 17 04:14 | | same, vLLM on :8001 behind **llm-router** (:8000) | router cutover (user: "do implement the router") |
 
 Production windows W1-W5 (15 min warm-up dropped): running requests fell 55 -> 34 and the prefix hit rate 0.34 ->
 0.12 over the evening, so these windows compare load, not configurations. W4 (MTP2): TTFT p50 8.6 s vs 2.7-3.0 s,

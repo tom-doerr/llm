@@ -5,9 +5,10 @@ INTERVAL="${1:-300}"
 MAX_FAILS="${2:-2}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 LOG_DIR="$DIR/crash-logs"
-URL="http://192.168.110.2:8000/v1/models"
-METRICS="http://192.168.110.2:8000/metrics"
-CHAT="http://192.168.110.2:8000/v1/chat/completions"
+# vLLM itself on :8001 (llm-router holds :8000 since Dec 17 2026)
+URL="http://192.168.110.2:8001/v1/models"
+METRICS="http://192.168.110.2:8001/metrics"
+CHAT="http://192.168.110.2:8001/v1/chat/completions"
 f=0
 last_gen=""
 mkdir -p "$LOG_DIR"
@@ -64,7 +65,7 @@ while true; do
   if [ $f -ge $MAX_FAILS ]; then
     echo "$(date): saving crash logs and redeploying"
     save_crash_logs
-    bash "$DIR/deploy-qwen4.sh"   # Qwen4 NVFP4 since Dec 15 2026 (was: deploy.sh --no-build, Qwen3.6)
+    DRAIN_WAIT=0 bash "$DIR/deploy-qwen4.sh"   # Qwen4 NVFP4 since Dec 15 2026 (was: deploy.sh --no-build, Qwen3.6)
     f=0
     sleep 600
   fi

@@ -3,7 +3,11 @@
 # Production since Dec 15 2026 (Tom's go), replacing deploy.sh (Qwen3.6-35B-A3B-FP8). Served ONLY under its own id
 # (Tom: no alias for the old id; services log the model they use, an alias would falsify that). Measured Dec 9 on spark-3 (notes/2026-12-09-qwen4-fp8-kv-offload-research.md):
 # at 0.55: 2.89M KV tokens, +28-35 % requests/h and +60 % output tok/s vs Qwen3.6, MMLU-Pro 79.7 vs 77.2, vision OK.
-# Clients:   http://spark-2:8000/v1   direct: http://192.168.110.2:8000/v1 (host tools)
+# Clients:   http://spark-2:8000/v1 = llm-router (nas-infra services/llm-router, docker on spark-2, since Dec 17
+#            2026), which forwards to this vLLM on :8001 (VLLM_PORT). A redeploy DRAINS it in the router first
+#            (no new requests, up to DRAIN_WAIT s for the running ones; new ones are HELD, not refused), then
+#            re-enables it right after removing the container, so the router holds requests until the new server
+#            is healthy and serves the right model. DRAIN_WAIT=0 skips the wait (the watchdog: a dead server).
 # Usage: ./deploy-qwen4.sh            start (replaces the container vllm_node, waits for /health)
 #        ./deploy-qwen4.sh check      preflight only: image + weights on spark-2, prints the command, starts nothing
 #        ./deploy-qwen4.sh stop
@@ -34,10 +38,26 @@ KVOBS="${KVOBS:-1}"
 RUST_FRONTEND="${RUST_FRONTEND:-0}"
 METRICS="${METRICS:-1}"   # spark-3 check Dec 16: no overhead within noise (40.3 vs 40.9 tok/s single stream)
 NAME=vllm_node                         # same name as deploy.sh: watchdog, monitor and crash-log tools use it
+VLLM_PORT="${VLLM_PORT:-8001}"         # behind llm-router since Dec 17 2026 (it holds :8000)
+DRAIN_WAIT="${DRAIN_WAIT:-300}"
+ROUTER_INSTANCE=spark2                 # this server's name in the router's router.yaml
+
+router() {  # router drain|enable: no-op when the router container is not running
+    ssh spark-2 "docker ps -q -f name=^llm-router\$ | grep -q . || exit 0
+      case $1 in
+        drain)  docker exec llm-router python3 /app/llm-router-ctl drain $ROUTER_INSTANCE --wait $DRAIN_WAIT ;;
+        enable) docker exec llm-router python3 /app/llm-router-ctl enable $ROUTER_INSTANCE ;;
+      esac" || echo "router $1: in-flight requests remain (they are cut off)" >&2
+}
+remove_container() {  # drain, remove, re-enable (the router then holds requests until the new server is healthy)
+    [ -n "$(ssh spark-2 "docker ps -q -f name=^$NAME\$")" ] && router drain
+    ssh spark-2 "docker rm -f $NAME 2>/dev/null" || true
+    router enable >/dev/null
+}
 
 if [ "${1:-}" = stop ]; then
-    ssh spark-2 "docker rm -f $NAME 2>/dev/null" || true
-    echo "Stopped."; exit 0
+    remove_container
+    echo "Stopped (the router holds requests until a server is back)."; exit 0
 fi
 if [ "$KVOBS" = 1 ] && [ "$RUST_FRONTEND" = 1 ]; then
     echo "KVOBS=1 needs the Python API server (its middleware); use RUST_FRONTEND=1 only with KVOBS=0" >&2; exit 1
@@ -81,7 +101,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --ulimit nofile=1048576:1048576 --log-opt max-size=100m --log-opt max-file=5 \
   -v /home/tom/.cache/huggingface:/root/.cache/huggingface -v /home/tom/.cache/vllm:/root/.cache/vllm \
   $ENV_ARGS $IMAGE $MODEL --served-model-name $MODEL \
-  --host 0.0.0.0 --port 8000 --trust-remote-code --tensor-parallel-size 1 --max-model-len 262144 \
+  --host 0.0.0.0 --port $VLLM_PORT --trust-remote-code --tensor-parallel-size 1 --max-model-len 262144 \
   --gpu-memory-utilization $GPU_MEM --enable-prefix-caching --kv-cache-dtype fp8 \
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
@@ -95,11 +115,11 @@ if [ "${1:-}" = check ]; then
 fi
 
 [ "$KVOBS" = 1 ] && rsync -a --delete "$KVOBS_SRC/" spark-2:.cache/vllm/kvobs/
-ssh spark-2 "docker rm -f $NAME 2>/dev/null" || true
+remove_container
 ssh spark-2 "$CMD" >/dev/null
 echo "$(date -Is) started $MODEL on spark-2 (gpu-mem $GPU_MEM, kvobs $KVOBS, rust frontend $RUST_FRONTEND)"
 t0=$(date +%s)
-until curl -sf -m 5 http://192.168.110.2:8000/health >/dev/null; do
+until curl -sf -m 5 http://192.168.110.2:$VLLM_PORT/health >/dev/null; do
     if [ "$(ssh spark-2 "docker inspect -f '{{.State.Running}}' $NAME" 2>/dev/null)" != true ]; then
         echo "$(date -Is) $NAME DIED during startup (rollback: ./deploy.sh --no-build):" >&2
         ssh spark-2 "docker logs --tail 40 $NAME" >&2; exit 1
@@ -122,5 +142,5 @@ open(log, "a").write(json.dumps({"start": utc(int(t0)), "healthy": utc(dt.dateti
 PY
 echo "recorded in $DEPLOY_LOG"
 ssh spark-2 "docker logs $NAME 2>&1" | grep -E -i "KV cache|maximum concurrency|engram|speculative" | tail -6
-echo "API (clients): http://spark-2:8000/v1   direct: http://192.168.110.2:8000/v1"
+echo "API (clients, via llm-router): http://spark-2:8000/v1   vLLM direct: http://192.168.110.2:$VLLM_PORT/v1"
 echo "Logs: ssh spark-2 'docker logs -f $NAME'"
