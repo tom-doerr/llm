@@ -823,6 +823,16 @@ claim, and after 30 min idle), depth3d, soarm-vision3d (socket-activated, 13-42 
 (yields to idea-rank input, releases the claim). systemd-run expands a leading `$WORD`: use absolute paths.
 Pipeline-parallel over spark-2+3 assessed and NOT recommended (GPU time-slicing with renderers, slowest stage sets the
 pace, coupled failure); two independent replicas behind a prefix-affine router is the scale-out option.
+**opencode on spark-1 (Dec 17 2026):** `~/.config/opencode/opencode.json` (legacy `provider`/`npm` form, opencode
+1.18.32) points at **vllm-hold-proxy** (`127.0.0.1:8013` -> `http://spark-2:8000`; nas-infra
+`services/vllm-hold-proxy`: holds requests while vLLM restarts, so opencode agents survive crashes/redeploys).
+opencode defaults custom models to **text-only input** — pasted/read images are refused with "this model does not
+support image input" unless the model entry declares them: `modalities` (`input: ["text","image"]`, `output:
+["text"]`), `tool_call`, `attachment`, `reasoning`, `limit {context 262144, output 65536}`. The schema REQUIRES
+`limit.output` whenever `limit` is set; keep it far below context (vLLM 400s when prompt+max_tokens > 262144 —
+never set output to the full 262144). Image input verified end-to-end Dec 17 (read tool + 64x64 PNG -> "Red");
+the model card carries `vision_config` (`Qwen4MoeForConditionalGeneration`), thinking streams in the OpenAI
+response's `reasoning` field (qwen4 parser). Config backup: `opencode.json.bak-20261217-image-input`.
 
 **REPLACED Dec 15 2026 19:03 by Qwen4 NVFP4 (`deploy-qwen4.sh`, block "Qwen4 rollout" above); this section is
 history.** **Status until then: RUNNING single-node (solo, TP=1), `http://spark-2:8000/v1`, model id
