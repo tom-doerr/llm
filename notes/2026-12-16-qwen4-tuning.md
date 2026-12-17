@@ -177,6 +177,42 @@ MTP/EAGLE-only; an optional patch exists in the port notes).
   reported at 106-120 tok/s on code/agent turns: our json numbers match that.
 - bf16 draft KV: no change. Left: the drafter's lm_head in NVFP4 (one BF16 head read per draft pass, ~1 GB).
 
+DFlash2 replay c64 (block verification, drafter lm_head BF16):
+
+| config (UTC start) | output tok/s | prompt tok/s | req/h | preempt | prefix hit | accept | TTFT p50 / p90 s |
+|---|---|---|---|---|---|---|---|
+| DFlash2 K=3 (14:29) | 167 | 1586 | 360 | 6 | 0.5 % | 0.29 | 466 / 498 |
+| DFlash2 K=7 (14:51) | 114 | 1071 | 244 | 8 | 1.1 % | 0.14 | 678 / 720 |
+
+- **Acceptance collapses under batching** (K=7: 0.22 single stream -> 0.14 at c64; K=3: 0.42 -> 0.29), the effect
+  reported upstream (vllm#73293), and throughput drops 20-45 % below MTP1. TTFT 8-11 min: the drafter's own KV
+  and per-step cost starve the batch.
+- **MMLU-Pro with DFlash2 K=7: 0.775 (310/400) vs 0.810 / 0.805 without it** (no letter 16 vs 10-11).
+  Speculative decoding with exact verification is lossless, so a 3.5-point drop (~2 SE) points at a correctness
+  problem in batched use (block verification, or the taps under batching/CUDA graphs). Unresolved: DFlash2 stays
+  out of production; a losslessness check (prompt_logprobs against a non-speculative server, TESTPLAN.md) comes
+  before any single-stream use.
+
+### Program 5: MTP k = 4, 5, 6 + lm_head nvfp4, with the ring fix, Dec 17 15:23-16:41Z
+
+| config | prose T0 | prose Tdef | code T0 | code Tdef | json T0 | json Tdef |
+|---|---|---|---|---|---|---|
+| k4 (stock image) | 57.2 (2.55) | 52.8 (2.53) | 73.8 (3.66) | 79.4 (3.51) | 97.3 (4.31) | 96.7 (4.29) |
+| k4 (ring patch, inert at k4) | 55.4 (2.55) | 53.9 (2.53) | 80.9 (3.66) | 79.3 (3.51) | 96.8 (4.31) | 95.0 (4.29) |
+| k5 (ring patch) | 28.3 (2.61) | 28.4 (2.60) | 48.5 (4.01) | 44.8 (3.59) | 55.2 (4.87) | 56.4 (4.99) |
+| k6 (ring patch) | 50.1 (2.61) | 49.8 (2.61) | 81.1 (4.21) | 74.9 (3.88) | 99.0 (5.19) | 101.5 (5.29) |
+
+- The ring fix makes k5/k6 start. k5's half speed with normal acceptance is almost surely a busy shared GPU during
+  that block (k6, 5 min later, is fine); k6 = k4 within noise. **MTP k4 + lm_head nvfp4 is the single-stream
+  setting** (prose ~55, code ~80, json ~97 tok/s; production MTP1: ~44-60).
+
+**Where this leaves the configuration:**
+- Batch (production): MTP1 + draft lm_head nvfp4 (live). Candidate: `--mamba-ssm-cache-dtype bfloat16` after a
+  long-context quality check.
+- Interactive (a second instance behind llm-router): MTP k4 + draft lm_head nvfp4; at batch <= ~4 the extra SSM
+  state blocks cost little.
+- Not now: DFlash2 (batch collapse, MMLU drop), ReplaySSM (no speculative decoding for GDN), MTP k >= 5.
+
 Production windows, all (`prod_window_stats.py`, 15 min warm-up dropped; the load changes a lot between windows:
 running 34-74, prefix hit 0.12-0.68):
 
