@@ -1,0 +1,158 @@
+diff -ru orig/vllm/model_executor/models/config.py patched/vllm/model_executor/models/config.py
+--- orig/vllm/model_executor/models/config.py	2026-12-17 05:12:08.163249488 +0100
++++ patched/vllm/model_executor/models/config.py	2026-12-17 05:12:15.828305409 +0100
+@@ -1629,15 +1629,38 @@
+                 "Qwen4Exp PLE/QSA does not support dual-batch overlap or microbatching"
+             )
+         spec_config = vllm_config.speculative_config
++        # [dflash2-port] "dflash" added: DFlash/DFlash2 drafters read aux hidden
++        # states that Qwen4ExpModel now captures (see EagleModelMixin use in
++        # models/qwen4_exp/nvidia/model.py). Only the NVIDIA model variant has
++        # the capture; the AMD/XPU variants still reject the method.
+         if spec_config is not None and spec_config.method not in {
+             "mtp",
+             "ngram",
+             "ngram_gpu",
++            "dflash",
+         }:
+             raise NotImplementedError(
+                 "Qwen4Exp speculative decoding supports only its native MTP "
+-                "checkpoint and linear n-gram proposers"
++                "checkpoint, DFlash drafters and linear n-gram proposers"
+             )
++        if spec_config is not None and spec_config.method == "dflash":
++            from vllm.models.qwen4_exp.common.hyperconnection import (
++                is_hc_sequence_parallel_enabled,
++            )
++
++            if not current_platform.is_cuda():
++                raise NotImplementedError(
++                    "Qwen4Exp DFlash aux hidden-state capture exists only in the "
++                    "NVIDIA model variant"
++                )
++            # The capture returns local (SP-sharded) rows and has no PP relay;
++            # both would need an all-gather / IntermediateTensors slots first.
++            if is_hc_sequence_parallel_enabled(vllm_config):
++                raise NotImplementedError(
++                    "Qwen4Exp DFlash does not support HC/MoE sequence parallelism"
++                )
++            if parallel_config.pipeline_parallel_size != 1:
++                raise NotImplementedError("Qwen4Exp DFlash requires PP=1")
+ 
+ 
+ class ColQwen3_5Config(Qwen3_5ForConditionalGenerationConfig):
+diff -ru orig/vllm/models/qwen4_exp/common/qsa_indexer.py patched/vllm/models/qwen4_exp/common/qsa_indexer.py
+--- orig/vllm/models/qwen4_exp/common/qsa_indexer.py	2026-12-17 05:15:18.916626380 +0100
++++ patched/vllm/models/qwen4_exp/common/qsa_indexer.py	2026-12-17 05:15:18.949664088 +0100
+@@ -902,9 +902,17 @@
+         # overwrite a committed key the next step needs to close the group.
+         span = self.compress_ratio + vllm_config.num_speculative_tokens
+         capacity = round_up(span, self.compress_ratio)
+-        assert self.cache_config.block_size % capacity == 0, (
++        # [dflash2-port] A larger ring is still correct (it only has to hold at
++        # least `span` rows in whole groups; every reader uses this spec's
++        # block_size as the ring size). Grow it in group steps until it divides
++        # the attention block size, so e.g. 7 drafts (span 11 -> 12) work with
++        # the FP8-KV hybrid block size 2240 (-> 16) instead of failing below.
++        block_size = self.cache_config.block_size
++        while capacity < block_size and block_size % capacity:
++            capacity += self.compress_ratio
++        assert block_size % capacity == 0, (
+             f"QSA ring capacity {capacity} must divide the attention block "
+-            f"size {self.cache_config.block_size}"
++            f"size {block_size}"
+         )
+         spec = AttentionSpec(
+             block_size=capacity,
+diff -ru orig/vllm/models/qwen4_exp/nvidia/model.py patched/vllm/models/qwen4_exp/nvidia/model.py
+--- orig/vllm/models/qwen4_exp/nvidia/model.py	2026-12-17 05:12:08.166249510 +0100
++++ patched/vllm/models/qwen4_exp/nvidia/model.py	2026-12-17 05:13:11.168404797 +0100
+@@ -44,6 +44,8 @@
+     SupportsPP,
+     SupportsReplaySSM,
+     _require_is_multimodal,
++    EagleModelMixin,  # [dflash2-port] aux hidden states for DFlash
++    SupportsEagle3,
+ )
+ from vllm.model_executor.models.qwen3_5 import (
+     Qwen3_5ForConditionalGeneration,
+@@ -374,6 +376,7 @@
+         input_ids: torch.Tensor | None,
+         query_start_loc: torch.Tensor | None,
+         ngram_context: torch.Tensor | None,
++        aux_hidden_states: list[torch.Tensor] | None = None,  # [dflash2-port]
+     ) -> tuple[torch.Tensor, BlockOutput, torch.Tensor]:
+         if prev_block_output is None:
+             assert prev_injection is None
+@@ -407,6 +410,13 @@
+         if self.use_hc_sequence_parallel:
+             # Positions retain the full token axis for both text and MRoPE inputs.
+             block_input = sp_all_gather(block_input)[: positions.shape[-1]]
++        # [dflash2-port] DFlash tap = this layer's attention input: the normalized,
++        # gated mix of the HC streams (after PLE), i.e. the single-stream [T, H]
++        # state entering layer L. SGLang's Qwen4 tap captures the same tensor
++        # (attn_boundary.prepare output), with layers_to_capture = id + 1.
++        # Zero extra HC compute; the clone guards against in-place use below.
++        if aux_hidden_states is not None:
++            aux_hidden_states.append(block_input.clone())
+         if self.layer_type == "linear_attention":
+             attn_out = self.linear_attn(hidden_states=block_input)
+         elif self.layer_type in _QSA_LAYER_TYPES:
+@@ -490,7 +500,7 @@
+             moe.experts.update_expert_map()
+ 
+ 
+-class Qwen4ExpModel(nn.Module):
++class Qwen4ExpModel(nn.Module, EagleModelMixin):  # [dflash2-port]
+     hf_to_vllm_mapper = Qwen3_5Model.hf_to_vllm_mapper | _EXTRA_WEIGHTS_MAPPER
+ 
+     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
+@@ -663,6 +673,7 @@
+         block_output = None
+         injection = None
+         last_layer = None
++        aux_hidden_states: list[torch.Tensor] = []  # [dflash2-port]
+         if self.start_layer < self.end_layer:
+             self._start_layer_ple_prefetch(
+                 self.layers[self.start_layer],
+@@ -689,6 +700,14 @@
+                 input_ids=input_ids,
+                 query_start_loc=query_start_loc,
+                 ngram_context=ngram_context,
++                # [dflash2-port] EagleModelMixin layer ids are 'input of layer L'
++                # (get_eagle3_aux_layers_from_config adds 1 to DFlash's
++                # target_layer_ids [19,23,27,31,35] -> L in {20,...,36}).
++                aux_hidden_states=(
++                    aux_hidden_states
++                    if layer_idx in self.aux_hidden_state_layers
++                    else None
++                ),
+             )
+             if deepstack_input_embeds is not None and layer_idx < len(
+                 deepstack_input_embeds
+@@ -756,6 +775,17 @@
+             # this tensor is needed by the final mixer regardless).
+             num_tokens = multi_hidden.shape[0]
+             self._mtp_hidden_buffer[:num_tokens].copy_(multi_hidden)
++        # [dflash2-port] the GPU model runner expects (hidden, [aux...]) whenever the
++        # speculator uses aux hidden states; plain tensor otherwise.
++        if self.aux_hidden_state_layers:
++            if len(aux_hidden_states) != len(self.aux_hidden_state_layers):
++                raise RuntimeError(
++                    f"Qwen4Exp captured {len(aux_hidden_states)} aux hidden "
++                    f"states for layers {self.aux_hidden_state_layers}; a tap "
++                    "layer id is outside [start_layer, end_layer) or is the "
++                    "final mixer (id == num_hidden_layers), which is unsupported"
++                )
++            return sample_hidden_states, aux_hidden_states
+         return sample_hidden_states
+ 
+     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
+@@ -812,6 +842,7 @@
+     Qwen4ExpMixtureOfExperts,
+     IsHybrid,
+     SupportsReplaySSM,
++    SupportsEagle3,  # [dflash2-port] (text-only arch; the VL class gets it via Qwen3VL)
+ ):
+     # The QSA indexer is not listed: quant configs read this mapping before the
+     # model is built, and `Qwen4ExpQSAAttention` fuses `indexer.index_qk_proj`

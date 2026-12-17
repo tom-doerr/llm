@@ -32,6 +32,7 @@ q4flags=(--host 127.0.0.1 --port "$PORT" --trust-remote-code --tensor-parallel-s
 spec=""
 if [ "${SPEC:-mtp}" = dflash ]; then
   spec="\"method\":\"dflash\",\"model\":\"RadixArk/Qwen4-35B-A3B-Dflash2\",\"num_speculative_tokens\":${DFLASH_K:-7}"
+  [ -n "${DRAFT_KV:-}" ] && spec="$spec,\"kv_cache_dtype\":\"$DRAFT_KV\""
   [ "${DFLASH_BLOCK:-0}" = 1 ] && spec="$spec,\"rejection_sample_method\":\"block\""
 else
   spec="\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_K:-1},\"index_share_for_mtp_iteration\":true"
@@ -54,6 +55,13 @@ fi
 # KV_LAYOUT=BLNHC: the KV cache layout the offload connector forces (Dec 15: offload runs decoded 1.4-1.8x faster)
 [ -z "${KV_LAYOUT:-}" ] || q4env+=(-e VLLM_KV_CACHE_LAYOUT="$KV_LAYOUT")
 [ "${KVOBS:-0}" = 1 ] && q4flags+=(--middleware kvobs.middleware.KVObsMiddleware)
+# PATCH_DIR=DIR: every file under DIR/vllm/... is bind-mounted read-only over the image's vllm package (Dec 17,
+# the DFlash2 port: llm/qwen4-bench/patches/dflash2/). Python 3.14 dist-packages path of the qwen4 image.
+if [ -n "${PATCH_DIR:-}" ]; then
+  while IFS= read -r f; do
+    q4env+=(-v "$PATCH_DIR/$f:/usr/local/lib/python3.14/dist-packages/$f:ro")
+  done < <(cd "$PATCH_DIR" && find vllm -type f -name '*.py')
+fi
 if [ -n "${KV_OFFLOAD_DIR:-}" ]; then
   mkdir -p "$KV_OFFLOAD_DIR"
   cfg=$(printf '{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_connector_extra_config":{"spec_name":"TieringOffloadingSpec","cpu_bytes_to_use":%d,"blocks_per_chunk":1,"eviction_policy":"lru","secondary_tiers":[{"type":"fs","root_dir":"/kv"}]}}' $(( ${KV_CPU_GB:-8} * 1024 * 1024 * 1024 )))
