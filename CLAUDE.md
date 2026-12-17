@@ -1304,11 +1304,19 @@ Phoenix has no logs endpoint). Env in `~/.zshrc` (opencode section):
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:6007` +
 `OTEL_RESOURCE_ATTRIBUTES=openinference.project.name=opencode`.
 
-**What lands in Phoenix (project `opencode`):** Effect runtime spans (`sql.execute`, `FileSystem.*`,
-`Config.get`, ...) + AI SDK spans **`ai.streamText` / `ai.streamText.doStream`** with attributes
-`ai.model.id`, `ai.model.provider`, `ai.usage` (**incl. `reasoningTokens`** + token details),
-`ai.prompt` (full message array), `session.id`. **No `reasoning_effort` attribute** — effort verification
-stays with request-body capture (xhigh verified Dec 17, see opencode block above).
+**What lands in Phoenix (project `opencode`), verified per mode Dec 17 2026:**
+| opencode mode | Effect spans | AI SDK spans (`ai.streamText`/`.doStream`) |
+|---|---|---|
+| TUI (`opencode`) | yes | **yes** |
+| headless (`opencode serve` + HTTP API) | yes | **yes** |
+| one-shot (`opencode run`) | yes | **no — upstream quirk** (in-process `Server.Default()` path; LLM call runs in a context where the `OtelTracer` service lookup fails -> AI SDK falls back to the global NoopTracerProvider; full 689-span window scan, zero `ai.*`) |
+
+AI SDK span attributes: `ai.model.id`, `ai.model.provider`, `ai.usage` (**incl. `reasoningTokens`** + token
+details), `ai.prompt` (full message array), `session.id`. **No `reasoning_effort` attribute** — effort
+verification stays with request-body capture (xhigh verified Dec 17, see opencode block above).
+Phoenix GraphQL gotcha: `spans` paginates at 100/page with `timeRange` (`pageInfo.endCursor` + `after`);
+`first: N` without `timeRange` is capped too — scan windows with cursors or you will falsely conclude
+spans are missing.
 
 **Failure modes (no silent fallbacks):** proxy logs every request to the journal and answers 502 on
 conversion failure; but OTel `BatchSpanProcessor` drops batches on export failure (diag logger is not
