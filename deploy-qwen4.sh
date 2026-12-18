@@ -24,13 +24,20 @@
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
 #        SPEC_JSON='{...}'  speculative config for a production test window (default: MTP 1). A watchdog redeploy
 #                       does not set it, so a crash falls back to the default configuration.
+#        SOLO=1         solo scheduling (Dec 18, Tom's go; ~/git/agent_private/vllm_solo/): image qwen4-solo = qwen4 + a
+#                       scheduler patch (a request with priority <= -10 or vllm_xargs.solo runs ALONE, others paused
+#                       not preempted, <= 30 s each), control API GET/POST :8001/solo, rules
+#                       ~/git/agent_private/vllm_solo/rules.yaml -> spark-2 ~/.cache/vllm/solo/rules.yaml (re-read live).
+#                       SOLO=0 = the original image without it (rollback: also edit the default here, or the watchdog
+#                       redeploys SOLO=1).
 #        LABEL='why'    recorded in qwen4-bench/prod-deploys.jsonl (every deploy appends one line there: times,
 #                       label, ~/llm git rev, image id, model rev, KV size, full command), so production metrics can
 #                       be split by configuration window. The watchdog's redeploys appear with LABEL unset.
 # Rollback: ./deploy.sh --no-build (Qwen3.6, ~3 min).
 set -euo pipefail
 cd "$(dirname "$0")"
-IMAGE=vllm/vllm-openai:qwen4
+SOLO="${SOLO:-1}"
+if [ "$SOLO" = 1 ]; then IMAGE=vllm/vllm-openai:qwen4-solo; else IMAGE=vllm/vllm-openai:qwen4; fi
 MODEL=RadixArk/Qwen4-35B-A3B-NVFP4
 MODEL_REV=b5e5f103                     # the revision benchmarked Dec 9 (snapshot dir prefix)
 GPU_MEM="${GPU_MEM:-0.55}"
@@ -82,6 +89,13 @@ if [ "$KVOBS" = 1 ]; then
     KVOBS_ARGS="--middleware kvobs.middleware.KVObsMiddleware"
 fi
 [ "$RUST_FRONTEND" = 1 ] && ENV_ARGS="$ENV_ARGS -e VLLM_USE_RUST_FRONTEND=1"
+SOLO_ARGS=""
+if [ "$SOLO" = 1 ]; then
+    SOLO_RULES="$HOME/git/agent_private/vllm_solo/rules.yaml"
+    [ -f "$SOLO_RULES" ] || { echo "SOLO=1 but no $SOLO_RULES (SOLO=0 deploys without it)" >&2; exit 1; }
+    ENV_ARGS="$ENV_ARGS -e VLLM_SOLO_RULES=/root/.cache/vllm/solo/rules.yaml -e VLLM_SOLO_MAX_S=30"
+    SOLO_ARGS="--middleware vllm_solo_middleware.SoloMiddleware"
+fi
 METRICS_ARGS=""
 [ "$METRICS" = 1 ] && METRICS_ARGS="--kv-cache-metrics --cudagraph-metrics --enable-mfu-metrics \
   --enable-logging-iteration-details --enable-prompt-tokens-details"
@@ -107,7 +121,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
   --max-num-batched-tokens 16384 --generation-config auto \
-  $KVOBS_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
+  $KVOBS_ARGS $SOLO_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 if [ "${1:-}" = check ]; then
     echo "preflight OK: $IMAGE and $MODEL ($(basename "$snap"), $nshards shards) on spark-2"
@@ -115,6 +129,7 @@ if [ "${1:-}" = check ]; then
 fi
 
 [ "$KVOBS" = 1 ] && rsync -a --delete "$KVOBS_SRC/" spark-2:.cache/vllm/kvobs/
+[ "$SOLO" = 1 ] && ssh spark-2 "mkdir -p ~/.cache/vllm/solo" && scp -q "$SOLO_RULES" spark-2:.cache/vllm/solo/rules.yaml
 remove_container
 ssh spark-2 "$CMD" >/dev/null
 echo "$(date -Is) started $MODEL on spark-2 (gpu-mem $GPU_MEM, kvobs $KVOBS, rust frontend $RUST_FRONTEND)"
