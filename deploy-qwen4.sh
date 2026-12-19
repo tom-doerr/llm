@@ -24,6 +24,9 @@
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
 #        SPEC_JSON='{...}'  speculative config for a production test window (default: MTP 1). A watchdog redeploy
 #                       does not set it, so a crash falls back to the default configuration.
+#        KV_GIB=31     fixed KV cache size (--kv-cache-memory-bytes), so it no longer depends on what else uses
+#                       spark-2's memory at startup (Dec 1-18 at GPU_MEM 0.55: 1.90M-3.60M tokens; ~12.4 KiB/token,
+#                       31 GiB ~ 2.5M). Unset = sized from GPU_MEM as before. Too little free memory = start fails.
 #        SOLO=1         solo scheduling (Dec 18, Tom's go; ~/git/agent_private/vllm_solo/): image qwen4-solo = qwen4 + a
 #                       scheduler patch (a request with priority <= -10 or vllm_xargs.solo runs ALONE, others paused
 #                       not preempted, <= 30 s each), control API GET/POST :8001/solo, rules
@@ -89,6 +92,8 @@ if [ "$KVOBS" = 1 ]; then
     KVOBS_ARGS="--middleware kvobs.middleware.KVObsMiddleware"
 fi
 [ "$RUST_FRONTEND" = 1 ] && ENV_ARGS="$ENV_ARGS -e VLLM_USE_RUST_FRONTEND=1"
+KV_ARGS=""
+[ -n "${KV_GIB:-}" ] && KV_ARGS="--kv-cache-memory-bytes ${KV_GIB}G"
 SOLO_ARGS=""
 if [ "$SOLO" = 1 ]; then
     SOLO_RULES="$HOME/git/agent_private/vllm_solo/rules.yaml"
@@ -121,7 +126,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
   --max-num-batched-tokens 16384 --generation-config auto \
-  $KVOBS_ARGS $SOLO_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
+  $KV_ARGS $KVOBS_ARGS $SOLO_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 if [ "${1:-}" = check ]; then
     echo "preflight OK: $IMAGE and $MODEL ($(basename "$snap"), $nshards shards) on spark-2"
