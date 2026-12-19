@@ -24,9 +24,12 @@
 #        EXTRA_VLLM_ARGS='...'  appended last (vLLM takes the LAST value of a repeated flag).
 #        SPEC_JSON='{...}'  speculative config for a production test window (default: MTP 1). A watchdog redeploy
 #                       does not set it, so a crash falls back to the default configuration.
-#        KV_GIB=31     fixed KV cache size (--kv-cache-memory-bytes), so it no longer depends on what else uses
-#                       spark-2's memory at startup (Dec 1-18 at GPU_MEM 0.55: 1.90M-3.60M tokens; ~12.4 KiB/token,
-#                       31 GiB ~ 2.5M). Unset = sized from GPU_MEM as before. Too little free memory = start fails.
+#        KV_GIB=36      fixed KV cache size (--kv-cache-memory-bytes; default 36 since Dec 19, user), so it no longer
+#                       depends on what else uses spark-2's memory at startup (Dec 1-18, sized from GPU_MEM 0.55: 1.90M-
+#                       3.60M tokens). FP8 KV ~13 KiB/token: 36 GiB ~ 2.9M tokens. A fixed size turns OFF this build's
+#                       extensible (lazily committed) KV cache, so the whole size is taken at startup; too little free
+#                       memory = the start FAILS (loud). KV_GIB= (empty) = sized from GPU_MEM as before.
+#        MAX_LEN=1048576  --max-model-len (Qwen4's native context, config max_position_embeddings; 262144 until Dec 19).
 #        SOLO=1         solo scheduling (Dec 18, Tom's go; ~/git/agent_private/vllm_solo/): image qwen4-solo = qwen4 + a
 #                       scheduler patch (a request with priority <= -10 or vllm_xargs.solo runs ALONE, others paused
 #                       not preempted, <= 30 s each), control API GET/POST :8001/solo, rules
@@ -44,6 +47,8 @@ if [ "$SOLO" = 1 ]; then IMAGE=vllm/vllm-openai:qwen4-solo; else IMAGE=vllm/vllm
 MODEL=RadixArk/Qwen4-35B-A3B-NVFP4
 MODEL_REV=b5e5f103                     # the revision benchmarked Dec 9 (snapshot dir prefix)
 GPU_MEM="${GPU_MEM:-0.55}"
+KV_GIB="${KV_GIB-36}"
+MAX_LEN="${MAX_LEN:-1048576}"
 KVOBS="${KVOBS:-1}"
 RUST_FRONTEND="${RUST_FRONTEND:-0}"
 METRICS="${METRICS:-1}"   # spark-3 check Dec 16: no overhead within noise (40.3 vs 40.9 tok/s single stream)
@@ -120,7 +125,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --ulimit nofile=1048576:1048576 --log-opt max-size=100m --log-opt max-file=5 \
   -v /home/tom/.cache/huggingface:/root/.cache/huggingface -v /home/tom/.cache/vllm:/root/.cache/vllm \
   $ENV_ARGS $IMAGE $MODEL --served-model-name $MODEL \
-  --host 0.0.0.0 --port $VLLM_PORT --trust-remote-code --tensor-parallel-size 1 --max-model-len 262144 \
+  --host 0.0.0.0 --port $VLLM_PORT --trust-remote-code --tensor-parallel-size 1 --max-model-len $MAX_LEN \
   --gpu-memory-utilization $GPU_MEM --enable-prefix-caching --kv-cache-dtype fp8 \
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
