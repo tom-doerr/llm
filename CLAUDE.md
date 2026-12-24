@@ -858,6 +858,20 @@ shares the entry). Provider-namespaced keys (`openai-compatible`/`openai`/`opena
 pass through as junk body fields; use the bare camelCase key only. The 1.18.32 model schema has no `variants`/
 `settings` fields; `options` is the only always-on lever (built-in openai-compatible variants would send
 reasoningEffort high/max anyway, and `max` 400s here). Backup: `opencode.json.bak-20261217-xhigh`.
+**opencode "thinking loops" (Dec 24 2026, user: "why does it get stuck like this"):** Qwen4 finished its plan, then repeated
+"Let me write the tool call." / "OK." / "Go." until opencode's 32,000-token output cap (up to 84 min, turn ends with nothing).
+4 runs never recovered, ~20 more lost minutes each (Dec 20-23, 713 xhigh calls). Mechanism, measured by replaying the stuck
+request and reading P(</think>) after the first "Let me write.": 5e-2 without old reasoning in the history, 4e-3 with it, then
+down to 1e-9; `top_p` 0.95 / `top_k` 20 cut such a token off, so it cannot be sampled. **xhigh vs high makes no clear
+difference** (same probabilities), although all loops fall after the switch (0 of 208 calls at high: longer sessions since).
+Two fixes: (1) opencode model `options.chat_template_kwargs.preserve_thinking: false` = the checkpoint's own switch, drops
+the reasoning from BEFORE the last user message (stuck request 115k -> 68k tokens; P(</think>) up 24x-7000x; costs a prefix
+re-prefill per user message); reasoning within the current turn stays, so long autonomous turns can still loop -> (2)
+`vllm-hold-proxy` detects a loop in the stream (deflate bytes per new character; threshold = the lowest any of 901
+self-ending traces reached, re-derive with its `fit-loop-threshold`) and resends with `thinking_token_budget`: vLLM closes the
+thinking and the model acts (verified live: valid tool calls). Count: `journalctl --user -u vllm-hold-proxy | grep "thinking
+loop"`. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send `reasoning`),
+`/v1/chat/completions` takes both.** Config backup: `opencode.json.bak-20261224-preserve-thinking`.
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
 effort level is literally one inserted system message, "Reasoning effort is set to <level>."
