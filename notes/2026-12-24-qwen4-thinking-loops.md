@@ -27,6 +27,20 @@ this model on vLLM, llama.cpp, Strata, halogen and Basalt, also on official FP8 
 - It keeps the thinking since the last user message, which is where an agent's loop is. Our replays: 0/8 vs 0/8 looped, no gain shown.
 - Sending no thinking at all stopped loops but took the right next step less often: 34/40 vs 38/39 with trimmed thinking (clothespin).
 
+## Built in vllm-hold-proxy (user's go, Dec 24)
+- **Trimming:** repeated one-line paragraphs are dropped from replayed thinking (the first of each stays), then short lines (<= 8 words)
+  left at the very end; blocks without repeats arrive byte-identical (848 of 908), a block is never emptied, no "latch". On our healthy blocks
+  it loses 561 unique characters in all; the published v1 rule (cut everything after the 2nd repeat) loses 34,485 characters of real lines.
+- **Live test**, two contexts of the Dec 20 session that had looped (58k / 72k tokens), straight to vLLM, interleaved, loop = 34 repeated lines:
+  untouched history **8 of 8 looped**, trimmed **0 of 6** (all ended in a tool call), Fisher p 0.0003. Two trimmed runs were unfinished when the
+  test was stopped to free the server (both looping would still give 8/8 vs 2/8). One trimmed run thought for 15,775 characters, without looping.
+- **Closing a loop:** at the 34th repeated line = the count with the least waste (filler written + new thinking lost + thinking redone), 388k ->
+  116k characters over 908 blocks, all 27 loops caught, no healthy block; flat from 15 to 50. Before: only 4 of 27 (deflate novelty, kept as
+  second trigger). 3 of the 4 endless loops are caught after 2,880 / 5,600 / 14,960 characters, the 4th after 33,540 (long real thinking first).
+  Two genuine loops (untouched history) were rescued live, both with a valid tool call (46 s and 431 s in all).
+- Not covered: a first loop still happens (11 of 27 began after a clean block) and costs its ~34 filler lines plus the thinking done again;
+  "decision oscillation" without repeated lines. To replace: the hand-set 8-word limit.
+
 ## Options
 1. **Trim only the repeated filler from replayed thinking, keep the rest** (clothespin `loopguard.py` v1; v2 also as an encoder patch).
    Recorded 26K context 10/30 -> 0/30, turn after a loop 20/20 -> 0/20; message-edit version on RadixArk NVFP4 13/40 -> 1/40.

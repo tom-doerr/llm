@@ -863,10 +863,12 @@ finishes its plan, then repeats "Let me write." / "OK." until opencode's 32,000-
 Known problem of the model on every engine: it copies the short filler lines that ended its PREVIOUS thinking block (our data:
 next block loops 78 % of the time after 8+ such lines, 0.4 % after none). Not caused by xhigh.
 **Never set `preserve_thinking: false` against it (user; tried and removed Dec 24):** Qwen4 is meant to see its earlier thinking,
-and the empty blocks make it skip thinking. Running: `vllm-hold-proxy` detects a near-exact loop in the stream (threshold from
-our traces, `fit-loop-threshold`) and resends with `thinking_token_budget`, so vLLM closes the thinking and the model acts. Count:
-`journalctl --user -u vllm-hold-proxy | grep "thinking loop"`. Best next option (not built): trim only the repeated filler from
-replayed thinking. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send
+and the empty blocks make it skip thinking. **Running in `vllm-hold-proxy` (user's go, Dec 24):**
+(1) it drops the REPEATED lines from the earlier thinking opencode sends back and keeps everything else (not the published
+loop-guard rule, which cuts everything after the 2nd repeat: on our data 34k characters of real thinking in healthy blocks);
+(2) at the 34th repeated line in a block (or no new text at all) it resends with `thinking_token_budget`, so vLLM closes the
+thinking and the model acts. Limits come from our traces (`fit-loop-threshold`). Log: `journalctl --user -u vllm-hold-proxy |
+grep -E "thinking loop|repeated lines"`. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send
 `reasoning`), `/v1/chat/completions` takes both.**
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
