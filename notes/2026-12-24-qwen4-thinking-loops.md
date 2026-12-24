@@ -40,6 +40,10 @@ this model on vLLM, llama.cpp, Strata, halogen and Basalt, also on official FP8 
   Two genuine loops (untouched history) were rescued live, both with a valid tool call (46 s and 431 s in all).
 - Not covered: a first loop still happens (11 of 27 began after a clean block) and costs its ~34 filler lines plus the thinking done again;
   "decision oscillation" without repeated lines. To replace: the hand-set 8-word limit.
+- **Live since Dec 24 05:28 CET** (restart once opencode was idle; smoke request through :8013 answered, 12 repeated lines dropped).
+- **Seen the same night, NOT covered:** step 03:51-05:28 (old proxy, `preserve_thinking: false` still loaded in that window) thought for
+  31,997 tokens / 101,787 characters and ended in `length` with no action. Only 2 repeated lines and <= 2 % repeated 8-word sequences,
+  but 398 "hmm / wait / actually" restarts: indecision, not a filler loop. Replayed through the new detector: never triggers.
 
 ## Options
 1. **Trim only the repeated filler from replayed thinking, keep the rest** (clothespin `loopguard.py` v1; v2 also as an encoder patch).
