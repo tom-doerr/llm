@@ -858,23 +858,16 @@ shares the entry). Provider-namespaced keys (`openai-compatible`/`openai`/`opena
 pass through as junk body fields; use the bare camelCase key only. The 1.18.32 model schema has no `variants`/
 `settings` fields; `options` is the only always-on lever (built-in openai-compatible variants would send
 reasoningEffort high/max anyway, and `max` 400s here). Backup: `opencode.json.bak-20261217-xhigh`.
-**opencode "thinking loops" (Dec 24 2026, user: "why does it get stuck like this"):** Qwen4 finished its plan, then repeated
-"Let me write the tool call." / "OK." / "Go." until opencode's 32,000-token output cap (up to 84 min, turn ends with nothing).
-4 runs never recovered, ~20 more lost minutes each (Dec 20-23, 713 xhigh calls). Mechanism, measured by replaying the stuck
-request and reading P(</think>) after the first "Let me write.": 5e-2 without old reasoning in the history, 4e-3 with it, then
-down to 1e-9; `top_p` 0.95 / `top_k` 20 cut such a token off, so it cannot be sampled. **xhigh vs high makes no clear
-difference** (same probabilities), although all loops fall after the switch (0 of 208 calls at high: longer sessions since).
-Two fixes: (1) opencode model `options.chat_template_kwargs.preserve_thinking: false` = the checkpoint's own switch, drops
-the reasoning from BEFORE the last user message (stuck request 115k -> 68k tokens; P(</think>) up 24x-7000x; costs a prefix
-re-prefill per user message); reasoning within the current turn stays, so long autonomous turns can still loop -> (2)
-`vllm-hold-proxy` detects a loop in the stream (deflate bytes per new character; threshold = the lowest any of 901
-self-ending traces reached, re-derive with its `fit-loop-threshold`) and resends with `thinking_token_budget`: vLLM closes the
-thinking and the model acts (verified live: valid tool calls). Count: `journalctl --user -u vllm-hold-proxy | grep "thinking
-loop"`. Other clients (idea-rank, Open WebUI) are not covered.
-**Full replays of the stuck turn (8 seeds each, Dec 24): 0 of 8 looped WITH the old reasoning and 0 of 8 without**, so the lower
-loop rate from (1) is NOT shown, only the P(</think>) shift along the one recorded path; thinking was shorter without it (median
-4.5k vs 6.4k chars, Mann-Whitney U 13, p ~0.05; 310 vs 426 s). (2) is the part that is proven to end a loop. **`/tokenize` ignores `reasoning_content` (send `reasoning`),
-`/v1/chat/completions` takes both.** Config backup: `opencode.json.bak-20261224-preserve-thinking`.
+**opencode "thinking loops" (Dec 24 2026; research, numbers, sources: `notes/2026-12-24-qwen4-thinking-loops.md`):** Qwen4
+finishes its plan, then repeats "Let me write." / "OK." until opencode's 32,000-token output cap (up to 84 min, no tool call).
+Known problem of the model on every engine: it copies the short filler lines that ended its PREVIOUS thinking block (our data:
+next block loops 78 % of the time after 8+ such lines, 0.4 % after none). Not caused by xhigh.
+**Never set `preserve_thinking: false` against it (user; tried and removed Dec 24):** Qwen4 is meant to see its earlier thinking,
+and the empty blocks make it skip thinking. Running: `vllm-hold-proxy` detects a near-exact loop in the stream (threshold from
+our traces, `fit-loop-threshold`) and resends with `thinking_token_budget`, so vLLM closes the thinking and the model acts. Count:
+`journalctl --user -u vllm-hold-proxy | grep "thinking loop"`. Best next option (not built): trim only the repeated filler from
+replayed thinking. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send
+`reasoning`), `/v1/chat/completions` takes both.**
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
 effort level is literally one inserted system message, "Reasoning effort is set to <level>."
