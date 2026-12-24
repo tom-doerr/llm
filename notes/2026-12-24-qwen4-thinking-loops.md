@@ -45,13 +45,17 @@ this model on vLLM, llama.cpp, Strata, halogen and Basalt, also on official FP8 
   31,997 tokens / 101,787 characters and ended in `length` with no action. Only 2 repeated lines and <= 2 % repeated 8-word sequences,
   but 398 "hmm / wait / actually" restarts: indecision, not a filler loop. Replayed through the new detector: never triggers.
 - **Thinking cap for that case (user's go, Dec 24):** the proxy sets `thinking_token_budget` = the request's output limit - `ANSWER_TOKENS`
-  (4,169 = the longest answer of 937 steps; opencode: 32,000 -> 27,831), unless the client set its own or the limit is <= 4,169. No finished
-  step would have been cut (longest thinking 22,581), and long thinking is not followed by long answers (6,000+ tokens: at most 766).
+  (the longest answer so far: 6,685 of 995 steps; opencode: 32,000 -> 25,315), unless the client set its own or the limit is smaller.
+  First set to 4,169 (937 steps) on the finding that long thinking is not followed by long answers; ten hours later a step thought 6,075
+  tokens and wrote a 6,685-token file. The cap would have closed 1 of the ~990 steps that ended by themselves (29,791 tokens; next 22,581).
   It does not make such a step faster (4.5 tok/s with ~71 requests on the server = well over an hour); it ends in an action, not in nothing.
   Loops are still watched: whether to watch is decided BEFORE the cap is added (a request with a budget of its own is not watched).
 - **Cut mid-sentence, real vLLM, via the proxy code:** 5 of 5 runs (cap 300 or 700, tools, xhigh) stopped at exactly the cap and went on to
   valid tool calls; with `enable_thinking: false` the budget does nothing. No public report on tool calls after a forced `</think>` found;
   known failures of the feature are engines/versions that ignore it (vLLM 0.18.0 via extra_args, SGLang #25536 with Qwen3.6).
+- **First day in use (05:33-14:07, 54 steps, trimming + loop detector):** no step hit the output limit; one filler loop, after a clean block,
+  cut at 14:04 after 20,165 characters. That rescue was then lost to our own restart: the idle check looked at the proxy's connections to
+  vLLM, which drop to 0 between cutting and resending. opencode retried by itself within 12 s; since then `restart-when-idle`.
 
 ## Options
 1. **Trim only the repeated filler from replayed thinking, keep the rest** (clothespin `loopguard.py` v1; v2 also as an encoder patch).

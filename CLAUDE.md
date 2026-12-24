@@ -867,8 +867,11 @@ and the empty blocks make it skip thinking. **Running in `vllm-hold-proxy` (user
 (1) it drops the REPEATED lines from the earlier thinking opencode sends back and keeps everything else (not the published
 loop-guard rule, which cuts everything after the 2nd repeat: on our data 34k characters of real thinking in healthy blocks);
 (2) at the 34th repeated line in a block (or no new text at all) it resends with `thinking_token_budget`, so vLLM closes the
-thinking and the model acts. Limits come from our traces (`fit-loop-threshold`). Log: `journalctl --user -u vllm-hold-proxy |
-grep -E "thinking loop|repeated lines"`. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send
+thinking and the model acts; (3) it caps every request's thinking at the output limit - `ANSWER_TOKENS` (the longest answer so
+far), since a step can also deliberate WITHOUT repeating itself until the limit and end with nothing. Limits come from our
+traces (`fit-loop-threshold`; re-run it now and then, ANSWER_TOKENS is a record that moves). **Restart the proxy only with its
+`restart-when-idle`** (a plain restart loses the running step). Log: `journalctl --user -u vllm-hold-proxy |
+grep -E "thinking (loop|cap)|repeated lines"`. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send
 `reasoning`), `/v1/chat/completions` takes both.**
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
