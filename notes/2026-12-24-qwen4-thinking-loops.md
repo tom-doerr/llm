@@ -44,6 +44,14 @@ this model on vLLM, llama.cpp, Strata, halogen and Basalt, also on official FP8 
 - **Seen the same night, NOT covered:** step 03:51-05:28 (old proxy, `preserve_thinking: false` still loaded in that window) thought for
   31,997 tokens / 101,787 characters and ended in `length` with no action. Only 2 repeated lines and <= 2 % repeated 8-word sequences,
   but 398 "hmm / wait / actually" restarts: indecision, not a filler loop. Replayed through the new detector: never triggers.
+- **Thinking cap for that case (user's go, Dec 24):** the proxy sets `thinking_token_budget` = the request's output limit - `ANSWER_TOKENS`
+  (4,169 = the longest answer of 937 steps; opencode: 32,000 -> 27,831), unless the client set its own or the limit is <= 4,169. No finished
+  step would have been cut (longest thinking 22,581), and long thinking is not followed by long answers (6,000+ tokens: at most 766).
+  It does not make such a step faster (4.5 tok/s with ~71 requests on the server = well over an hour); it ends in an action, not in nothing.
+  Loops are still watched: whether to watch is decided BEFORE the cap is added (a request with a budget of its own is not watched).
+- **Cut mid-sentence, real vLLM, via the proxy code:** 5 of 5 runs (cap 300 or 700, tools, xhigh) stopped at exactly the cap and went on to
+  valid tool calls; with `enable_thinking: false` the budget does nothing. No public report on tool calls after a forced `</think>` found;
+  known failures of the feature are engines/versions that ignore it (vLLM 0.18.0 via extra_args, SGLang #25536 with Qwen3.6).
 
 ## Options
 1. **Trim only the repeated filler from replayed thinking, keep the rest** (clothespin `loopguard.py` v1; v2 also as an encoder patch).
