@@ -870,7 +870,10 @@ re-prefill per user message); reasoning within the current turn stays, so long a
 `vllm-hold-proxy` detects a loop in the stream (deflate bytes per new character; threshold = the lowest any of 901
 self-ending traces reached, re-derive with its `fit-loop-threshold`) and resends with `thinking_token_budget`: vLLM closes the
 thinking and the model acts (verified live: valid tool calls). Count: `journalctl --user -u vllm-hold-proxy | grep "thinking
-loop"`. Other clients (idea-rank, Open WebUI) are not covered. **`/tokenize` ignores `reasoning_content` (send `reasoning`),
+loop"`. Other clients (idea-rank, Open WebUI) are not covered.
+**Full replays of the stuck turn (8 seeds each, Dec 24): 0 of 8 looped WITH the old reasoning and 0 of 8 without**, so the lower
+loop rate from (1) is NOT shown, only the P(</think>) shift along the one recorded path; thinking was shorter without it (median
+4.5k vs 6.4k chars, Mann-Whitney U 13, p ~0.05; 310 vs 426 s). (2) is the part that is proven to end a loop. **`/tokenize` ignores `reasoning_content` (send `reasoning`),
 `/v1/chat/completions` takes both.** Config backup: `opencode.json.bak-20261224-preserve-thinking`.
 **Qwen4 effort semantics (Dec 17 2026, read from the checkpoint + measured):** no Jinja template anywhere —
 `Qwen4Renderer` (vllm/renderers/qwen4.py) requires the snapshot's NATIVE encoder (`encoding_qwen4.py`); an
