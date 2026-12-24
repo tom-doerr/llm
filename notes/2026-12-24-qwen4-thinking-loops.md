@@ -56,6 +56,13 @@ this model on vLLM, llama.cpp, Strata, halogen and Basalt, also on official FP8 
 - **First day in use (05:33-14:07, 54 steps, trimming + loop detector):** no step hit the output limit; one filler loop, after a clean block,
   cut at 14:04 after 20,165 characters. That rescue was then lost to our own restart: the idle check looked at the proxy's connections to
   vLLM, which drop to 0 between cutting and resending. opencode retried by itself within 12 s; since then `restart-when-idle`.
+- **14:07-22:02, all three measures live (cap 27,831), 74 steps: every one ended in a tool call or a normal stop, no tool errors.** The cap closed
+  one step (27,831 tokens, then a valid bash call); two loops were cut late, after 86,176 and 73,165 characters of mostly real thinking.
+  **A late loop is expensive:** the resend thinks again from the start (Qwen4's renderer refuses `continue_final_message`): 108 min for the
+  first of these steps (loop cut after 55), 45 for the second (after 26). Since 22:02 the cap is 25,315; three of the steps that ended by
+  themselves that day had thought longer (29,791 / 27,812 / 27,026).
+- **To watch:** 8 % of the steps since Dec 24 01:49 had no thinking at all, 1 % before; 9 of these 12 were the last steps in a row of one long
+  turn (routine bash/read/edit, all fine), in the window that still ran with `preserve_thinking: false`. Cause unknown.
 
 ## Options
 1. **Trim only the repeated filler from replayed thinking, keep the rest** (clothespin `loopguard.py` v1; v2 also as an encoder patch).
