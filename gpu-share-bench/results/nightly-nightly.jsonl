@@ -1,0 +1,4 @@
+{"n": 1, "prompt_tokens": 500, "step_ms": 34.2, "tok_s": 52.6, "tok_per_req_step": 1.8, "kv": 0.0114}
+{"n": 64, "prompt_tokens": 6000, "step_ms": 203.5, "tok_s": 544.1, "tok_per_req_step": 1.73, "kv": 0.8787}
+{"n": 32, "prompt_tokens": 6000, "step_ms": 125.61, "tok_s": 433.4, "tok_per_req_step": 1.7, "kv": 0.4394}
+{"n": 64, "prompt_tokens": 6000, "step_ms": 190.83, "tok_s": 592.3, "tok_per_req_step": 1.77, "kv": 0.8787}

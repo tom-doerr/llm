@@ -1,0 +1,11 @@
+{"n": 1, "prompt_tokens": 500, "step_ms": 37.9, "tok_s": 46.9, "tok_per_req_step": 1.78, "kv": 0.0114, "profile_status": 200, "stop_status": 200}
+{"n": 1, "prompt_tokens": 16000, "step_ms": 56.89, "tok_s": 29.0, "tok_per_req_step": 1.65, "kv": 0.0195}
+{"n": 4, "prompt_tokens": 500, "step_ms": 56.91, "tok_s": 126.4, "tok_per_req_step": 1.8, "kv": 0.0458}
+{"n": 8, "prompt_tokens": 500, "step_ms": 70.19, "tok_s": 205.8, "tok_per_req_step": 1.81, "kv": 0.0915}
+{"n": 16, "prompt_tokens": 500, "step_ms": 78.45, "tok_s": 356.3, "tok_per_req_step": 1.75, "kv": 0.1831}
+{"n": 16, "prompt_tokens": 8000, "step_ms": 219.69, "tok_s": 126.3, "tok_per_req_step": 1.73, "kv": 0.238, "profile_status": 200, "stop_status": 200}
+{"n": 16, "prompt_tokens": 16000, "step_ms": 200.07, "tok_s": 136.5, "tok_per_req_step": 1.71, "kv": 0.3112}
+{"n": 32, "prompt_tokens": 500, "step_ms": 169.06, "tok_s": 323.2, "tok_per_req_step": 1.71, "kv": 0.3661}
+{"n": 32, "prompt_tokens": 8000, "step_ms": 292.82, "tok_s": 186.6, "tok_per_req_step": 1.71, "kv": 0.476}
+{"n": 64, "prompt_tokens": 500, "step_ms": 226.85, "tok_s": 474.4, "tok_per_req_step": 1.68, "kv": 0.7323}
+{"n": 64, "prompt_tokens": 6000, "step_ms": 187.89, "tok_s": 598.2, "tok_per_req_step": 1.76, "kv": 0.8787, "profile_status": 200, "stop_status": 200}

@@ -803,6 +803,12 @@ comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (
 `VLLM_KV_CACHE_LAYOUT=BLNHC` alone: single stream unchanged (48.3 vs 49.1 tok/s); under load maybe +10-20 %
 (r3-BLNHC 191 vs 155-186 tok/s), NOT proven: KV size is set at startup from free memory, so neighbours' memory
 (MiniCPM 21.5 GB) shrank r5's KV to 1.76M and gave 38 preemptions. Fix KV size before testing again.
+**Dec 25: GPU sharing + step profile (`notes/2026-12-25-gpu-sharing-and-step-profile.md`, scripts `gpu-share-bench/`):** at 64
+requests 33 % of a decode step is the fp32 recurrent state, 27 % the experts; with one request two thirds are BF16 matmuls (a
+checkpoint with FP8 dense layers is the next thing to test). `--use-replayssm` is SLOWER on GB10 (+15-30 % step time).
+`--long-prefill-token-threshold 4224 | 2112`: token gap p99 2.8 -> 2.0 | 1.2 s for ~5 % output; not in production. Two busy
+jobs time-sliced on one GPU lose 11-27 % against taking turns. **This vLLM image cannot be a CUDA MPS client on driver 580**
+(hangs: its own libcuda 595). `qwen4-bench/patches/ctx-retry`: the engine waits for contiguous memory instead of dying.
 **Dec 16-17 tuning (`notes/2026-12-16-qwen4-tuning.md`, every production window in `qwen4-bench/prod-deploys.jsonl`,
 compare with `qwen4-bench/prod_window_stats.py`):** production default = MTP1 + `draft_lm_head_quantization: nvfp4`
 (lossless; single stream +15-30 %). **vLLM on :8001 behind `llm-router` (:8000) since Dec 17 04:11Z**; `deploy-qwen4.sh`

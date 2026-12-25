@@ -1,0 +1,49 @@
+--- a/vllm/v1/worker/gpu_worker.py
++++ b/vllm/v1/worker/gpu_worker.py
+@@ -240,6 +240,38 @@
+ _MAX_SPLIT_SIZE_MB = 21
+ 
+ 
++def retain_cuda_context(device: int) -> None:
++    """Local patch (GB10, Dec 25 2026): create the CUDA context here, waiting for contiguous memory if there is none.
++
++    A new context needs a contiguous order>=9 block of system memory. On a fragmented unified-memory machine the
++    driver answers CUDA_ERROR_OUT_OF_MEMORY although tens of GiB are free, and PyTorch cannot recover from that. The
++    driver API can simply be asked again: fault in huge pages (the kernel compacts), free them, ask at once. Gives up
++    after VLLM_CTX_RETRY_S seconds (default 900) with the driver's error."""
++    import ctypes
++    import mmap
++    import time
++
++    cuda = ctypes.CDLL("libcuda.so.1")
++    dev, ctx = ctypes.c_int(), ctypes.c_void_p()
++    for rc in (cuda.cuInit(0), cuda.cuDeviceGet(ctypes.byref(dev), device)):
++        if rc != 0:
++            raise RuntimeError(f"CUDA driver error {rc} before creating a context")
++    t0, tries = time.time(), 0
++    limit = float(os.environ.get("VLLM_CTX_RETRY_S", "900"))
++    while (rc := cuda.cuDevicePrimaryCtxRetain(ctypes.byref(ctx), dev)) != 0:
++        if rc != 2 or time.time() - t0 > limit:
++            raise RuntimeError(f"no CUDA context: driver error {rc} after {time.time() - t0:.0f} s, {tries} tries")
++        if tries % 20 == 0:
++            logger.warning("no contiguous memory for a CUDA context yet (try %d, %.0f s): compacting", tries, time.time() - t0)
++        tries += 1
++        area = mmap.mmap(-1, 512 << 20, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
++        area.madvise(mmap.MADV_HUGEPAGE)
++        for off in range(0, len(area), 2 << 20):
++            area[off] = 1
++        area.close()
++    logger.info("CUDA context created after %d retries, %.1f s", tries, time.time() - t0)
++
++
+ class Worker(WorkerBase):
+     def __init__(
+         self,
+@@ -541,6 +573,7 @@
+             visible_device_index = (
+                 current_platform.logical_device_id_to_visible_device_id(self.local_rank)
+             )
++            retain_cuda_context(visible_device_index)
+             self.device = torch.device(f"cuda:{visible_device_index}")
+             torch.accelerator.set_device_index(self.device)
+ 

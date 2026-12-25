@@ -55,6 +55,7 @@ fi
 # KV_LAYOUT=BLNHC: the KV cache layout the offload connector forces (Dec 15: offload runs decoded 1.4-1.8x faster)
 [ -z "${KV_LAYOUT:-}" ] || q4env+=(-e VLLM_KV_CACHE_LAYOUT="$KV_LAYOUT")
 [ "${KVOBS:-0}" = 1 ] && q4flags+=(--middleware kvobs.middleware.KVObsMiddleware)
+Q4_IMAGE=${Q4_IMAGE:-vllm/vllm-openai:qwen4}   # another image for the q4nvfp4 arm (Dec 25: a nightly)
 # PATCH_DIR=DIR: every file under DIR/vllm/... is bind-mounted read-only over the image's vllm package (Dec 17,
 # the DFlash2 port: llm/qwen4-bench/patches/dflash2/). Python 3.14 dist-packages path of the qwen4 image.
 if [ -n "${PATCH_DIR:-}" ]; then
@@ -62,6 +63,9 @@ if [ -n "${PATCH_DIR:-}" ]; then
     q4env+=(-v "$PATCH_DIR/$f:/usr/local/lib/python3.14/dist-packages/$f:ro")
   done < <(cd "$PATCH_DIR" && find vllm -type f -name '*.py')
 fi
+# EXTRA_DOCKER="-e A=B -v X:Y": more docker run arguments (Dec 25: an MPS pipe directory, dev-mode endpoints, a profile dir)
+extra_docker=(); [ -z "${EXTRA_DOCKER:-}" ] || read -ra extra_docker <<<"$EXTRA_DOCKER"
+q4env+=("${extra_docker[@]}")
 if [ -n "${KV_OFFLOAD_DIR:-}" ]; then
   mkdir -p "$KV_OFFLOAD_DIR"
   cfg=$(printf '{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_connector_extra_config":{"spec_name":"TieringOffloadingSpec","cpu_bytes_to_use":%d,"blocks_per_chunk":1,"eviction_policy":"lru","secondary_tiers":[{"type":"fs","root_dir":"/kv"}]}}' $(( ${KV_CPU_GB:-8} * 1024 * 1024 * 1024 )))
@@ -84,7 +88,7 @@ case $arm in
   q4fp8)
     docker run "${common[@]}" "${q4env[@]}" vllm/vllm-openai:qwen4 Qwen/Qwen4-35B-A3B-FP8 "${q4flags[@]}" "$@" ;;
   q4nvfp4)
-    docker run "${common[@]}" "${q4env[@]}" vllm/vllm-openai:qwen4 RadixArk/Qwen4-35B-A3B-NVFP4 \
+    docker run "${common[@]}" "${q4env[@]}" "$Q4_IMAGE" RadixArk/Qwen4-35B-A3B-NVFP4 \
       "${q4flags[@]}" "$@" ;;
   *) echo "unknown arm $arm" >&2; exit 2 ;;
 esac
@@ -92,7 +96,7 @@ echo "$(date -Is) started $name (gpu-mem $mem), waiting for /health"
 t0=$(date +%s)
 until curl -sf -m 5 "127.0.0.1:$PORT/health" >/dev/null; do
   if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
-    echo "$(date -Is) $name DIED during startup:"; docker logs --tail 40 "$name" 2>&1; exit 1
+    echo "$(date -Is) $name DIED during startup:"; docker logs "$name" 2>&1 | grep -vE "^\s*$" | tail -120; exit 1
   fi
   sleep 10
 done
