@@ -32,7 +32,7 @@
 #        MAX_LEN=1048576  --max-model-len (Qwen4's native context, config max_position_embeddings; 262144 until Dec 19).
 #        SOLO=1         solo scheduling (Dec 18, Tom's go; ~/git/agent_private/vllm_solo/): image qwen4-solo = qwen4 + a
 #                       scheduler patch (a request with priority <= -10 or vllm_xargs.solo runs ALONE, others paused
-#                       not preempted, <= 30 s each), control API GET/POST :8001/solo, rules
+#                       not preempted, <= 300 s each), control API GET/POST :8001/solo, rules
 #                       ~/git/agent_private/vllm_solo/rules.yaml -> spark-2 ~/.cache/vllm/solo/rules.yaml (re-read live).
 #                       SOLO=0 = the original image without it (rollback: also edit the default here, or the watchdog
 #                       redeploys SOLO=1).
@@ -103,7 +103,8 @@ SOLO_ARGS=""
 if [ "$SOLO" = 1 ]; then
     SOLO_RULES="$HOME/git/agent_private/vllm_solo/rules.yaml"
     [ -f "$SOLO_RULES" ] || { echo "SOLO=1 but no $SOLO_RULES (SOLO=0 deploys without it)" >&2; exit 1; }
-    ENV_ARGS="$ENV_ARGS -e VLLM_SOLO_RULES=/root/.cache/vllm/solo/rules.yaml -e VLLM_SOLO_MAX_S=30"
+    # The cap for every solo request, and the limit of one that names none (300 s = Tom, Dec 26; was 30).
+    ENV_ARGS="$ENV_ARGS -e VLLM_SOLO_RULES=/root/.cache/vllm/solo/rules.yaml -e VLLM_SOLO_MAX_S=300"
     SOLO_ARGS="--middleware vllm_solo_middleware.SoloMiddleware"
 fi
 METRICS_ARGS=""
