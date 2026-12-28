@@ -84,6 +84,10 @@ if [ "$KVOBS" = 1 ] && [ "$RUST_FRONTEND" = 1 ]; then
     echo "KVOBS=1 needs the Python API server (its middleware); use RUST_FRONTEND=1 only with KVOBS=0" >&2; exit 1
 fi
 
+if [ "$SOLO" = 1 ] && [ "$METRICS" != 1 ]; then
+    echo "SOLO=1 needs METRICS=1: the share of prioritized requests is kept with vLLM's GPU time per step" >&2; exit 1
+fi
+
 # Preflight: never stop the running server for a start that cannot work.
 ssh spark-2 "docker image inspect $IMAGE >/dev/null" \
     || { echo "spark-2 has no $IMAGE (copy: docker save on spark-3 | ssh spark-2 docker load)" >&2; exit 1; }
