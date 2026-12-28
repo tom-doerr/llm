@@ -31,11 +31,16 @@
 #                       memory = the start FAILS (loud). KV_GIB= (empty) = sized from GPU_MEM as before.
 #        MAX_LEN=1048576  --max-model-len (Qwen4's native context, config max_position_embeddings; 262144 until Dec 19).
 #        SOLO=1         solo scheduling (Dec 18, Tom's go; ~/git/agent_private/vllm_solo/): image qwen4-solo = qwen4 + a
-#                       scheduler patch (a request with priority <= -10 or vllm_xargs.solo runs ALONE, others paused
-#                       not preempted, <= 300 s each), control API GET/POST :8001/solo, rules
+#                       scheduler patch (requests with priority <= -10 or vllm_xargs.solo get a share of the GPU's time in
+#                       steps of their own, others paused not preempted; since Dec 28 the share falls with the age of the
+#                       user's message, 90 % -> 25 %; before: alone for <= 300 s), control API GET/POST :8001/solo, rules
 #                       ~/git/agent_private/vllm_solo/rules.yaml -> spark-2 ~/.cache/vllm/solo/rules.yaml (re-read live).
 #                       SOLO=0 = the original image without it (rollback: also edit the default here, or the watchdog
 #                       redeploys SOLO=1).
+#        ENCODER_CACHE=262144  tokens of encoded pictures kept for reuse (--encoder-cache-size; Dec 28, Tom). vLLM's own
+#                       value is max-num-batched-tokens = 16,384 = one 12 MP photo, so a chat with 4 photos encoded all of
+#                       them again on every turn (~5.8 s each). ~4 KB a token = ~1 GiB; the batch encodes ~140k tokens/h, so
+#                       a photo stays for over an hour. Pictures stay in memory only.
 #        LABEL='why'    recorded in qwen4-bench/prod-deploys.jsonl (every deploy appends one line there: times,
 #                       label, ~/llm git rev, image id, model rev, KV size, full command), so production metrics can
 #                       be split by configuration window. The watchdog's redeploys appear with LABEL unset.
@@ -55,6 +60,7 @@ METRICS="${METRICS:-1}"   # spark-3 check Dec 16: no overhead within noise (40.3
 NAME=vllm_node                         # same name as deploy.sh: watchdog, monitor and crash-log tools use it
 VLLM_PORT="${VLLM_PORT:-8001}"         # behind llm-router since Dec 17 2026 (it holds :8000)
 DRAIN_WAIT="${DRAIN_WAIT:-300}"
+ENCODER_CACHE="${ENCODER_CACHE:-262144}"
 ROUTER_INSTANCE=spark2                 # this server's name in the router's router.yaml
 
 router() {  # router drain|enable: no-op when the router container is not running
@@ -88,7 +94,9 @@ ssh spark-2 "test \"\$(cat ~/.cache/huggingface/hub/models--${MODEL/\//--}/refs/
 nshards=$(ssh spark-2 "ls $snap/*.safetensors | wc -l")
 [ "$nshards" = 11 ] || { echo "spark-2: $snap has $nshards of 11 safetensors shards" >&2; exit 1; }
 
-ENV_ARGS="-e HF_HUB_OFFLINE=1 -e VLLM_ENGINE_READY_TIMEOUT_S=1800"
+# NUMPY_MADVISE_HUGEPAGE=0 (Dec 28): spark-2 has no free 2 MB blocks, so every huge-page fault of a big array compacts
+# memory first: preparing one 12 MP photo took 3.9 + 3.8 s, without them 0.6-2.2 + 0.1-0.3 s.
+ENV_ARGS="-e HF_HUB_OFFLINE=1 -e VLLM_ENGINE_READY_TIMEOUT_S=1800 -e NUMPY_MADVISE_HUGEPAGE=0"
 KVOBS_ARGS=""
 if [ "$KVOBS" = 1 ]; then
     KVOBS_SRC="$HOME/git/private/nas-infra/services/vllm-kvobs/plugin"
@@ -103,8 +111,7 @@ SOLO_ARGS=""
 if [ "$SOLO" = 1 ]; then
     SOLO_RULES="$HOME/git/agent_private/vllm_solo/rules.yaml"
     [ -f "$SOLO_RULES" ] || { echo "SOLO=1 but no $SOLO_RULES (SOLO=0 deploys without it)" >&2; exit 1; }
-    # The cap for every solo request, and the limit of one that names none (300 s = Tom, Dec 26; was 30).
-    ENV_ARGS="$ENV_ARGS -e VLLM_SOLO_RULES=/root/.cache/vllm/solo/rules.yaml -e VLLM_SOLO_MAX_S=300"
+    ENV_ARGS="$ENV_ARGS -e VLLM_SOLO_RULES=/root/.cache/vllm/solo/rules.yaml"
     SOLO_ARGS="--middleware vllm_solo_middleware.SoloMiddleware"
 fi
 METRICS_ARGS=""
@@ -131,7 +138,7 @@ CMD="docker run -d --name $NAME --gpus all --ipc host --network host --shm-size 
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
-  --max-num-batched-tokens 16384 --generation-config auto \
+  --max-num-batched-tokens 16384 --encoder-cache-size $ENCODER_CACHE --generation-config auto \
   $KV_ARGS $KVOBS_ARGS $SOLO_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
 
 if [ "${1:-}" = check ]; then
