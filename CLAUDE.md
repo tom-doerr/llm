@@ -24,7 +24,7 @@ Use `ibdev2netdev` to check status, `ethtool <iface>` to verify 200000Mb/s link.
 ## Cabling
 
 - Start with **one QSFP DAC/AOC cable**
-- **Same port to same port**: port 1↔1, port 2↔2 (cross-connecting fails)
+- **Two Sparks: same port to same port**, port 1↔1, port 2↔2. Three in a ring need the opposite: NVIDIA's guide joins a port 1 with a port 2 on every cable (ours: only spark-1 ↔ spark-3; it works)
 - One cable achieves full bandwidth
 
 ## IP Setup (RoCE requires L3 connectivity)

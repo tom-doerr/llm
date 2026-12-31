@@ -12,8 +12,9 @@ vLLM's own log, seconds in which another job used host A's GPU left out. Repeate
 1. **TP=2 over A + B works (no Ray, no crash in ~2 h of runs of 5-10 min each) and is no faster than A alone.** Median step -12 to
    +9 %, the fastest tenth of the steps 0 to +17 %. Reading is 19-34 % slower. Two copies of the model give up to +100 % output.
    Reason: both halves wait for each other ~80 times per step, and the same work took host B 1.5x as long (12.5-13.6 against 8.7-8.8 ms).
-2. **TP=3 is impossible**: 16 attention heads (and 2 key/value heads, 256 experts, 2048 hidden) do not divide by 3; vLLM refuses. A
-   pipeline over three hosts runs: 17 % faster at reading in bulk, 17-39 % slower at writing.
+2. **TP=3 does not start**: 16 attention heads (and 2 key/value heads, 256 experts, 2048 hidden) do not divide by 3; vLLM refuses. Uneven
+   parts (6/6/4) would work but need a patch. A pipeline over three hosts runs: 17 % faster at reading in bulk, 23 % slower at writing
+   with 4 requests.
 3. **A second GPU program is expensive even when it does little:** a stage with 4 of the 40 layers halved the speed of the production
    server beside it (writing steps 190 -> 353 ms, reading 205 -> 422 ms per 1,000 tokens). Time slices go per program.
 4. **Best draft depth depends on the load** (table below): 4 for one or two requests, 2 up to ~50, 1 above. Deeper drafts cost KV cache.
@@ -54,7 +55,8 @@ Single answers, tok/s (prose / code / JSON):
 Experts split instead of layers' matrices (`--data-parallel-size 2 --enable-expert-parallel`): 42 / 50 / 54 with depth 1; step 24.8 ms +
 4.77 ms per request against 34.9 + 2.92 on one host.
 
-Pipeline over three hosts (28 / 4 / 8 layers, depth 1): 4 requests 113 tok/s, 10: 154, 18: 225 (one host: 147, 253, 367).
+Pipeline over three hosts (28 / 4 / 8 layers, depth 1): 4 requests 113 tok/s against 147 on one host. The cells with 10 (154) and 18 requests
+(225) do not count: another job used host A's GPU during all of their seconds (host A held 28 of the 40 layers).
 
 ## Draft depth by load (one host, 36 GiB KV cache)
 
