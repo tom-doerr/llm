@@ -7,6 +7,9 @@ with other work, 27-30 GB free. Host C (three-host run only): a production serve
 How it was measured: made-up stories, prompts of 2,500 tokens, N answers written at the same time, 12 s windows; step times from
 vLLM's own log, seconds in which another job used host A's GPU left out. Repeated cells agreed within 0-8 %.
 
+**Added in the evening: hosts A and C as a pair (section below). Without a desktop on either side TP=2 does pay: +38 to +43 % output and 2.3 times the
+KV cache; reading is not faster. In production since then.**
+
 ## Answers
 
 1. **TP=2 over A + B works (no Ray, no crash in ~2 h of runs of 5-10 min each) and is no faster than A alone.** Median step -12 to
@@ -57,6 +60,28 @@ Experts split instead of layers' matrices (`--data-parallel-size 2 --enable-expe
 
 Pipeline over three hosts (28 / 4 / 8 layers, depth 1): 4 requests 113 tok/s against 147 on one host. The cells with 10 (154) and 18 requests
 (225) do not count: another job used host A's GPU during all of their seconds (host A held 28 of the 40 layers).
+
+## Two hosts without a desktop (A + C, one direct 200G cable, 84 GiB KV cache together)
+
+Drafts by load on both sides (4 for 1-2 requests, 2 up to 18, 1 above), fp32 states. The one-host numbers are the tables here.
+
+| requests (depth) | 4 (2) | 18 (2) | 60 (1) |
+|---|---|---|---|
+| output, one host, tok/s | 164 | 381 | 620 |
+| output, two hosts | 235 (+43 %) | 527 (+38 %) | 869 (+40 %) |
+| median step, one host / two, ms | 54.3 / 39.8 | 105.4 / 75.5 | 169.0 / 118.9 |
+
+- One answer: 32-33 ms per step with 4 drafts, against 43.8.
+- **Reading is not faster:** a 16,000-token prompt alone 4,200 tok/s (one host 5,400), 60,000 tokens 5,500. In production 790 steps that each read
+  14,000 tokens or more took 3.5 s in the median (10-90 %: 2.9-5.8 s), with up to 150 requests writing in the same step.
+- KV cache 7.1M tokens instead of 3.1M (36 GiB). With many long chats that is the real gain: a replay of six crowded hours computes 12.2M prompt tokens
+  with 72 GiB instead of 47.2M with 36.
+- Pictures (both hosts encode each one together; time until the first token): 1024x1024 0.33 s, 2048x2048 1.35 s, 4000x3000 5.2 s (one host: 7.9 s).
+- RDMA works between two hosts once the ports are named (`NCCL_IB_HCA==rocep1s0f1:1,roceP2p1s0f1:1`). ~1 GB/s each way on average, 2.2 at most.
+- Each half on the ten fast cores (`--cpuset-cpus 5-9,15-19`) and in a cgroup of its own.
+- **The n-gram table must stay in the page cache of BOTH hosts.** Whatever else needs memory there pushes it out, and a reading step then takes 6-15 s
+  instead of 3: read its files once after each start (11 s with 20 threads).
+- If one half dies, the other waits for good and `/health` still says 200: watch the second container too.
 
 ## Draft depth by load (one host, 36 GiB KV cache)
 
@@ -151,5 +176,5 @@ profile of Dec 25), reads its part of the KV cache, samples, and runs the draft 
 - **If memory runs out while the driver allocates, it holds its lock while the kernel searches: every GPU program on that machine stands
   still, a desktop too (112 s once).** Allocate the rank's whole need in 128 MiB steps first, stop at the first slow one, and only then start.
 
-Not tested: more than ~20 requests over two hosts (host B had room for 2.4 GiB of KV cache), runs longer than 10 minutes, answer quality beyond
-one arithmetic and one geography question per start (all correct).
+Not tested on A + B: more than ~20 requests (host B had room for 2.4 GiB of KV cache), runs longer than 10 minutes. On no pair: answer quality beyond
+a handful of questions per start (all correct).

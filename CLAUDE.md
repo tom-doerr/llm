@@ -187,8 +187,8 @@ Latency 4KB: **3.18 µs** typical. Saturates at 2KB. Zero HW errors/discards.
 `notes/2026-12-31-split-over-hosts.md`.** The Ray and SGLang attempts of Jan to Apr 2026 (commands, crash causes, benchmarks,
 video/image notes of Qwen3-VL-235B), moved verbatim: `notes/2026-01-to-04-multi-host-ray.md`.
 
-- **Result for Qwen4-35B-A3B-NVFP4: not worth it on machines that also do other work.** TP=2 is as fast as one host (median step -12 to
-  +9 %, best moments up to +17 %), reading 19-34 % slower; two copies give up to +100 % output. The slower half sets the pace.
+- **Result for Qwen4-35B-A3B-NVFP4: production since Dec 31 (`NODES=2`), +38 to +43 % output and 2.3x the KV cache on two hosts without a desktop;
+  reading is not faster.** With a desktop on one side: no gain. The slower half sets the pace, so keep GPU jobs and big memory users off both.
 - Start: `--distributed-executor-backend mp --nnodes N --node-rank R --master-addr IP --master-port P --tensor-parallel-size 2`, ranks
   >= 1 `--headless`, `--disable-flashinfer-autotune` (0.1.dev26393; broken in v0.17.0). Captured graphs work, with NCCL inside them.
 - `NCCL_MAX_NCHANNELS=4 NCCL_BUFFSIZE=1048576 NCCL_PROTO=LL,Simple` (defaults pin 1.2 GiB of host memory per communicator and are
@@ -197,7 +197,8 @@ video/image notes of Qwen3-VL-235B), moved verbatim: `notes/2026-01-to-04-multi-
   vLLM splits evenly only (it asserts so in ~10 places). Uneven parts are possible in principle: every exchange but two adds up full-width
   results, whatever each host contributed. Measured on a synthetic step: 0-7 % faster than halves, about the noise. The other programs on
   the slower host stop both hosts at every exchange, and a smaller part does not change that.
-- **NCCL over RDMA fails on our triangle of cables** (2.31.2: the receiver picks its port by channel number): `NCCL_IB_DISABLE=1`.
+- **NCCL over RDMA fails over three hosts on our triangle of cables** (2.31.2: the receiver picks its port by channel number):
+  `NCCL_IB_DISABLE=1`. Between two it works with the ports named (`NCCL_IB_HCA`, see `deploy-qwen4.sh`).
 - Data parallel over hosts without Ray: `--data-parallel-size 2 --data-parallel-size-local 1 --data-parallel-address HEAD
   --data-parallel-rpc-port 13345 --data-parallel-start-rank {0|1}`, worker `--headless`. For MoE models the ranks then run in lockstep.
 - A link flap on one NIC port shifts the GID table of the other and hangs NCCL until its 600 s timeout: `ignore-carrier: true` in netplan.
