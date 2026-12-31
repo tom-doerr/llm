@@ -194,7 +194,9 @@ video/image notes of Qwen3-VL-235B), moved verbatim: `notes/2026-01-to-04-multi-
 - `NCCL_MAX_NCHANNELS=4 NCCL_BUFFSIZE=1048576 NCCL_PROTO=LL,Simple` (defaults pin 1.2 GiB of host memory per communicator and are
   slower). ~0.14 GiB per captured graph: keep `--max-num-seqs` at what really runs.
 - **TP must divide the heads (16 here): 3 hosts only as a pipeline**, whose stages may be uneven: `VLLM_PP_LAYER_PARTITION="28,4,8"`.
-  TP splits evenly only (vLLM asserts it, and an NCCL collective takes one count for all ranks).
+  vLLM splits evenly only (it asserts so in ~10 places). Uneven parts are possible in principle: every exchange but two adds up full-width
+  results, whatever each host contributed. Measured on a synthetic step: 0-7 % faster than halves, about the noise. The other programs on
+  the slower host stop both hosts at every exchange, and a smaller part does not change that.
 - **NCCL over RDMA fails on our triangle of cables** (2.31.2: the receiver picks its port by channel number): `NCCL_IB_DISABLE=1`.
 - Data parallel over hosts without Ray: `--data-parallel-size 2 --data-parallel-size-local 1 --data-parallel-address HEAD
   --data-parallel-rpc-port 13345 --data-parallel-start-rank {0|1}`, worker `--headless`. For MoE models the ranks then run in lockstep.
