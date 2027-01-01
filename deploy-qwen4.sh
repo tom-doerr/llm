@@ -218,6 +218,23 @@ each_part() { local rank=0 h; for h in $HOSTS; do "$@" $h $rank; rank=$((rank + 
 # What a part needs. Weights and the server's own processes in RAM: measured Dec 31 (one machine: 25.4 + 10.8 GiB). Working memory of the
 # GPU process: production's held 72.5 GiB with 36 of KV and the weights. Margin: what gpu-run leaves the machine's other programs.
 NEED_GPU_GIB=$(( (26 + ${KV_GIB:-36}) / NODES + 11 )) NEED_RAM_GIB=11 MARGIN_GIB=8
+enough_room() {  # HOST: before anything is stopped: what is available now + what the old server gives back (its GPU memory is in no process's RAM)
+    ssh $1 "python3 - $NAME $NEED_GPU_GIB $((NEED_RAM_GIB + MARGIN_GIB))" <<'PY'
+import glob, os, re, subprocess, sys
+name, need, old = sys.argv[1], sum(int(x) for x in sys.argv[2:]), 0
+out = lambda *a: subprocess.run(a, capture_output=True, text=True).stdout
+now = next(int(l.split()[1]) * 1024 for l in open("/proc/meminfo") if l.startswith("MemAvailable"))
+cid, pids = out("docker", "inspect", "-f", "{{.Id}}", name).strip(), out("docker", "top", name, "-eo", "pid").split()[1:]
+if pids:
+    gpu = re.findall(r"(\d+), (\d+)", out("nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"))
+    old = sum(int(mib) * 2**20 for pid, mib in gpu if pid in pids)
+    for f in glob.glob(f"/sys/fs/cgroup/**/docker-{cid}.scope/memory.stat", recursive=True):
+        stat = dict(l.split() for l in open(f))
+        old += int(stat["anon"]) + int(stat["shmem"])
+line = f"{os.uname().nodename}: {now / 2**30:.1f} GiB available + {old / 2**30:.1f} from the old server = {(now + old) / 2**30:.1f}, the new one needs {need}"
+sys.exit(line + ": NOT ENOUGH") if now + old < need * 2**30 else print(line)
+PY
+}
 make_room() {  # HOST RANK: the old server's memory goes to the file cache first, and a CUDA start needs it FREE in large pieces
     ssh $1 "python3 - $NEED_GPU_GIB $((NEED_RAM_GIB + MARGIN_GIB))" <<'PY'
 import mmap, os, sys
@@ -257,7 +274,7 @@ PY
 if [ "${1:-}" = check ]; then
     echo "preflight OK: $IMAGE and $MODEL ($(basename "$snap"), $nshards shards) on $HOSTS;$image_ids"
     show_part() { echo; echo "would run on $1 (needs $NEED_GPU_GIB GiB free for the GPU):"; part_cmd $2; }
-    each_part show_part; exit 0
+    each_part show_part; echo; for h in $HOSTS; do enough_room $h || true; done; exit 0
 fi
 
 if [ "$NODES" = 2 ]; then      # before the old server goes: a renderer may need minutes to end its picture
@@ -265,6 +282,9 @@ if [ "$NODES" = 2 ]; then      # before the old server goes: a renderer may need
     systemctl --user -q enable $HOLD
     systemctl --user start $HOLD || { systemctl --user disable --now -q $HOLD; echo "spark-3 did not get free (journalctl --user -u $HOLD); nothing was stopped" >&2; exit 1; }
 fi
+short=""
+for h in $HOSTS; do enough_room $h || short=1; done
+[ -z "$short" ] || { echo "nothing was stopped" >&2; exit 1; }
 for h in $HOSTS; do
     ssh $h "mkdir -p ~/.cache/vllm/ctx-retry ~/.cache/vllm/flashinfer"
     [ "$NODES" = 2 ] && rsync -a "$PATCH" $h:.cache/vllm/ctx-retry/
