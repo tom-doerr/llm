@@ -42,6 +42,17 @@
 #                       value is max-num-batched-tokens = 16,384 = one 12 MP photo, so a chat with 4 photos encoded all of
 #                       them again on every turn (~5.8 s each). ~4 KB a token = ~1 GiB; the batch encodes ~140k tokens/h, so
 #                       a photo stays for over an hour. Pictures stay in memory only.
+#        PROMPT_PIECE=2176  a step reads at most this many tokens of ONE prompt (--long-prefill-token-threshold; Jan 2, Tom: shorter
+#                       pauses for a little output). A step writes one token for everybody: while it reads 15,232 tokens of one
+#                       long prompt all others wait 3.2 s, with pieces of 2,176 they wait 0.5 s. Our load, simulated: p99 wait
+#                       3.0 -> 1.0 s for 1.2-1.5 % output; the test of Dec 25 measured 1.2 s and 5 % (runs of one setting
+#                       differed by 3-6 %). 2,176 = one KV block of this model with these settings: recurrent states are kept
+#                       only at block borders. The script compares it with the block size the started server reports.
+#                       No limit for pictures: each is still encoded whole (12 MP: a step of ~3.5 s, before ~5.5) and then read
+#                       in pieces, any number per prompt (checked with the real scheduler; four 12 MP photos read in pieces
+#                       on the two Sparks: every number right). A limit for the whole step
+#                       (--max-num-batched-tokens 2432) would let short prompts wait behind long ones (first token p95
+#                       4 -> 17 s). Requests with priority -10 that run alone are read as before. 0 = off.
 #        OPEN_ROUTER=0  the router keeps holding requests after the start (it does so up to 2 h), to measure the new server alone on
 #                       :8001 first. Open it: docker exec llm-router python3 /app/llm-router-ctl enable spark2 (on spark-2).
 #        LABEL='why'    recorded in qwen4-bench/prod-deploys.jsonl (every deploy appends one line there: times,
@@ -86,6 +97,7 @@ VLLM_PORT="${VLLM_PORT:-8001}"         # behind llm-router since Dec 17 2026 (it
 DRAIN_WAIT="${DRAIN_WAIT:-300}"
 OPEN_ROUTER="${OPEN_ROUTER:-1}"
 ENCODER_CACHE="${ENCODER_CACHE:-262144}"
+PROMPT_PIECE="${PROMPT_PIECE:-2176}"
 ROUTER_INSTANCE=spark2                 # this server's name in the router's router.yaml
 
 router() {  # router drain|enable: no-op when the router container is not running
@@ -209,7 +221,7 @@ part_cmd() {  # RANK: the docker command of that part (NODES=1: of the whole ser
   --attention-config.indexer_kv_dtype fp8 --disable-flashinfer-autotune \
   --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{\"disk_offload\": true}' --speculative-config '$SPEC' \
-  --max-num-batched-tokens 16384 --encoder-cache-size $ENCODER_CACHE --generation-config auto \
+  --max-num-batched-tokens 16384 --long-prefill-token-threshold $PROMPT_PIECE --encoder-cache-size $ENCODER_CACHE --generation-config auto \
   $KV_ARGS $METRICS_ARGS ${EXTRA_VLLM_ARGS:-}"
 }
 CMD="$(part_cmd 0)"
@@ -314,6 +326,10 @@ until curl -sf -m 5 http://192.168.110.2:$VLLM_PORT/health >/dev/null; do
 done
 wait
 echo "$(date -Is) healthy after $(( $(date +%s) - t0 )) s"
+block=$(curl -sf -m 10 http://192.168.110.2:$VLLM_PORT/metrics | grep '^vllm:cache_config_info' | grep -o 'effective_attention_block_size="[0-9]*"' | grep -o '[0-9]*' || true)
+if [ "$PROMPT_PIECE" != 0 ] && { [ -z "$block" ] || [ $((PROMPT_PIECE % block)) != 0 ]; }; then
+    echo "WARNING: PROMPT_PIECE=$PROMPT_PIECE is no multiple of this server's KV block (${block:-not reported}): set it to the block size" >&2
+fi
 DEPLOY_LOG="$(pwd)/qwen4-bench/prod-deploys.jsonl"
 python3 - "$DEPLOY_LOG" "$t0" "${LABEL:-}" "$CMD" \
   "$(git rev-parse --short HEAD)$(git diff --quiet -- deploy-qwen4.sh || echo -dirty)" \

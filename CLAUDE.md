@@ -444,7 +444,8 @@ comparable, repeat interleaved.) Suspect: the connector forces KV layout BLNHC (
 **Dec 25: GPU sharing + step profile (`notes/2026-12-25-gpu-sharing-and-step-profile.md`, scripts `gpu-share-bench/`):** at 64
 requests 33 % of a decode step is the fp32 recurrent state, 27 % the experts; with one request two thirds are BF16 matmuls (a
 checkpoint with FP8 dense layers is the next thing to test). `--use-replayssm` is SLOWER on GB10 (+15-30 % step time).
-`--long-prefill-token-threshold 4224 | 2112`: token gap p99 2.8 -> 2.0 | 1.2 s for ~5 % output; not in production. Two busy
+`--long-prefill-token-threshold 4224 | 2112`: token gap p99 2.8 -> 2.0 | 1.2 s for ~5 % output; **since Jan 2 the default of
+`deploy-qwen4.sh` (`PROMPT_PIECE=2176`, Tom; active from the next start on; `0` = off).** Two busy
 jobs time-sliced on one GPU lose 11-27 % against taking turns. **This vLLM image cannot be a CUDA MPS client on driver 580**
 (hangs: its own libcuda 595). `qwen4-bench/patches/ctx-retry`: the engine waits for contiguous memory instead of dying.
 **Dec 16-17 tuning (`notes/2026-12-16-qwen4-tuning.md`, every production window in `qwen4-bench/prod-deploys.jsonl`,
